@@ -376,136 +376,136 @@ export const meeting27Nov = {
     title: "27-11-2026",
     date: "2026-11-27",
     dateFormatted: "27-11-2026",
-    focus: "Jaipur Airport drive trip troubleshooting, Purba 5815 repeat electrical failure, Renukoot 800 morning cold starting snag, Sanand JCB 3246 overload sensor false alarm, Jajpur 150 cylinder piston lathe fabrication, Mundra 4390 alternator repair, and Sanand multi-unit sprint.",
+    focus: "Jaipur & Purba electrical/drive trips, Renukoot cold start, Sanand sensor false alarm, and Jajpur cylinder overhaul.",
     isHoliday: false,
     holidayName: "",
     noMeetingHeld: false,
     notRecorded: false,
     breakdowns: [
         {
-            site: "Jaipur Airport Project Site (Umesh Kumar & Krishan)",
+            site: "Jaipur Airport Project Site",
             model: "Genie Articulating Boom Lift",
             serialNumber: "Unit 34-60-34-Jaipur",
-            issue: "Machine drive marching cuts off intermittently after short operating intervals, disrupting airport maintenance work.",
-            action: "Umesh Kumar scheduling deployment of technician Krishan to inspect drive controller circuits and wiring harness.",
-            logistics: "Electrical diagnostic meter and control relays allocated for Krishan's site visit.",
-            clarification: "Intermittent marching failure prevents contractor from completing scheduled airport runway maintenance tasks.",
-            pendingIssue: "Technician Krishan to travel to Jaipur Airport, diagnose drive controller, and eliminate intermittent tripping.",
-            status: "Breakdown — Intermittent drive travel cutoff; technician Krishan mobilization scheduled."
+            issue: "Machine drive travel cuts off intermittently during site operation.",
+            action: "Umesh Kumar deploying Krishan to inspect drive controller circuits.",
+            logistics: "Diagnostic meter and control relays allocated for site inspection.",
+            clarification: "Intermittent travel halts scheduled airport runway maintenance.",
+            pendingIssue: "Technician Krishan to diagnose wiring harness and stop drive tripping.",
+            status: "Breakdown — Intermittent drive trip; technician deployment underway."
         },
         {
-            site: "East Region / Purba Project Site (Vinod Pal & Umesh Kumar)",
-            model: "Industrial Access Platform Carrier 18",
+            site: "East Region / Purba Project Site",
+            model: "Carrier 18 Access Platform",
             serialNumber: "Unit 5815-Purba",
-            issue: "Machine suffered a repeat electrical cutoff breakdown this morning after temporary adjustment yesterday.",
-            action: "Vinod Pal and Umesh Kumar evaluating electrical supply circuit and power cutoff relays on site.",
-            logistics: "Replacement electrical relays and power switches staged for installation.",
-            clarification: "Unit operated briefly yesterday but suffered complete recurring electrical tripping again this morning.",
-            pendingIssue: "Diagnose electrical supply circuitry, replace faulty relays, and verify steady operation under continuous load.",
-            status: "Breakdown — Repeat morning electrical cutoff breakdown; circuit and relay overhaul underway."
+            issue: "Machine suffered repeat electrical power cutoff breakdown this morning.",
+            action: "Vinod Pal and Umesh Kumar evaluating electrical cutoff relays on site.",
+            logistics: "Replacement electrical relays and power switches staged.",
+            clarification: "Unit ran briefly yesterday but tripped again on restart this morning.",
+            pendingIssue: "Overhaul power circuitry and replace faulty power supply relays.",
+            status: "Breakdown — Repeat morning electrical trip; relay overhaul underway."
         },
         {
-            site: "Renukoot Project Site (Imran Khan & Jitendra Budhauliya)",
-            model: "JLG / Genie 800 Telescopic Boom Lift",
+            site: "Renukoot Project Site",
+            model: "Genie / JLG 800 Boom Lift",
             serialNumber: "Unit 800-Renukoot",
-            issue: "Operator reports severe cold cranking and engine starting failure every morning on site.",
-            action: "Imran Khan logged formal breakdown complaint; Jitendra Budhauliya ordering fuel line and glow plug inspection.",
+            issue: "Operator reports severe engine cold cranking failure every morning.",
+            action: "Imran Khan logged breakdown; Jitendra ordered fuel line inspection.",
             logistics: "Fuel filters and heavy-duty battery booster staged for delivery.",
-            clarification: "Machine operates once engine reaches temperature, but failure to start in morning severely delays site work.",
-            pendingIssue: "Inspect glow plugs, starter motor draw, and fuel lift pump to resolve cold-start failure permanently.",
-            status: "Breakdown — Severe morning cold starting failure; fuel system and glow plug inspection underway."
+            clarification: "Unit operates once warm, but cold starting failure delays shift start.",
+            pendingIssue: "Inspect glow plugs and fuel lift pump to resolve cold-start defect.",
+            status: "Breakdown — Severe morning cold start failure; fuel audit underway."
         },
         {
-            site: "Sanand / CG Power Project Site (Pandit Dhirendra Dubey & Pardeep Tomar)",
+            site: "Sanand / CG Power Project Site",
             model: "JCB 3246 Electric Scissor Lift",
             serialNumber: "Unit JCB-3246-Sanand (SN 3534036)",
-            issue: "Platform overload safety sensor triggering continuous false alarm, preventing elevation on first-floor work area.",
-            action: "Dhirendra Dubey and Pardeep Tomar testing pressure sensor on site to avoid complex Hydra crane lowering to ground.",
-            logistics: "Replacement hydraulic pressure sensor requested in Google Form for immediate courier dispatch.",
-            clarification: "Unit is 2025 manufacture out of warranty; ground lowering for calibration is blocked by first-floor layout.",
-            pendingIssue: "Install replacement pressure sensor directly on floor to clear false overload alarm without ground crane lowering.",
-            status: "Breakdown — Overload sensor false alarm locking platform; pressure sensor replacement underway on first floor."
+            issue: "Platform overload safety sensor triggers false alarm, locking elevation.",
+            action: "Dhirendra Dubey and Pardeep Tomar testing pressure sensor on site.",
+            logistics: "Replacement hydraulic pressure sensor requested in Google Form.",
+            clarification: "Unit on first floor; ground lowering blocked by plant layout.",
+            pendingIssue: "Install replacement pressure sensor on floor to clear overload lock.",
+            status: "Breakdown — Overload sensor false alarm; sensor replacement in progress."
         }
     ],
     parts: [
         {
-            part: "Leveling Cylinder Piston & Hydraulic Seals",
-            context: "Jajpur JLG 1500SJ (Unit 150) (Vinod Pal)",
-            statusNextSteps: "Piston under fabrication at local lathe shop; OEM seals to be dispatched directly from central stores."
+            part: "Leveling Cylinder Piston & OEM Seals",
+            context: "Jajpur JLG 1500SJ (Unit 150)",
+            statusNextSteps: "Piston under fabrication at lathe shop; OEM seals dispatched from central store."
         },
         {
-            part: "Alternator Assembly and 38/40mm Spanners",
-            context: "Mundra Cross-Rental Boom Lift 4390 (Chunnilal Patel)",
-            statusNextSteps: "Alternator being dispatched today; Chunnilal collecting specialized 38mm & 40mm spanners from Mundra."
+            part: "Alternator Assembly & 38/40mm Spanners",
+            context: "Mundra Cross-Rental Boom Lift 4390 & 34/22",
+            statusNextSteps: "Alternator dispatched today; Chunnilal collecting 38/40mm spanners from Mundra."
         },
         {
             part: "Platform Overload Pressure Sensor",
-            context: "Sanand JCB 3246 Scissor Lift (Pandit Dhirendra Dubey)",
-            statusNextSteps: "Requisition logged in Google Form for urgent site delivery to clear elevation lock."
+            context: "Sanand JCB 3246 Scissor Lift (SN 3534036)",
+            statusNextSteps: "Requisition logged in Google Form for urgent dispatch to clear elevation lock."
         },
         {
             part: "Boom Lift Control Relays",
-            context: "Sanand Genie S-65 Boom Lift (Pardeep Tomar & Jitendra Budhauliya)",
-            statusNextSteps: "Relays delivered to technician Pardeep Tomar; installation planned today to restore machine to service."
+            context: "Sanand Genie S-65 Boom Lift",
+            statusNextSteps: "Relays delivered to technician Pardeep Tomar for immediate installation today."
         },
         {
             part: "Main Boom Hydraulic Cylinder Seal Kit",
-            context: "Sanand Zoomlion 450 Boom Lift (Jitendra Budhauliya & Pandit Dhirendra Dubey)",
-            statusNextSteps: "Seals delivered 3 days ago; machine to be moved outside for night shift installation."
+            context: "Sanand Zoomlion 450 Boom Lift",
+            statusNextSteps: "Seals delivered 3 days ago; machine moving outside for night shift fitting."
         },
         {
             part: "Boom Internal Cable Drag Chain Tray",
-            context: "East Region 800 Boom Lift (Banarasi Yadav & Anil Kumar)",
-            statusNextSteps: "Supplier delivery delayed; machine to run with existing snag for 1.5 months to maintain operations."
+            context: "East Region 800 Boom Lift",
+            statusNextSteps: "Supplier delivery delayed; machine cleared to run with snag for 1.5 months."
         }
     ],
     directives: [
         {
             title: "Hydraulic Seal Quality and Procurement Standard",
             points: [
-                "Do not purchase sub-standard local hydraulic seals (e.g. ₹3,000 local quotes); always dispatch verified OEM seals directly.",
-                "Ensure lathe machining of hydraulic cylinder pistons is strictly checked for surface finish before fitting packings."
+                "Reject cheap local seals (₹3,000 quotes); dispatch only verified OEM seal kits directly.",
+                "Inspect lathe cylinder piston surface finish before installing packings."
             ]
         },
         {
             title: "Targeted Sanand Multi-Unit Clearance Priority",
             points: [
-                "Focus technician resources immediately on high-readiness machines: install S-65 relays and complete 450 cylinder seal replacement in night shift.",
-                "Clear Unit 5390 cleaning, washing, and mechanical overhaul by day after tomorrow for site re-commissioning."
+                "Prioritize high-readiness units: fit S-65 relays and complete 450 seals in night shift.",
+                "Complete Unit 5390 cleaning, washing, and overhaul by day after tomorrow."
             ]
         },
         {
             title: "Operational Workaround Acceptance (\"Working with Problem\")",
             points: [
-                "When non-safety-critical parts (such as external cable trays) are delayed by suppliers, clear machines to operate temporarily under close monitoring.",
-                "Prevent fleet paralysis by prioritizing critical safety and mobility repairs while tracking secondary snags."
+                "Allow machines with non-critical snags (e.g., cable trays) to run under close monitoring.",
+                "Focus technician bandwidth on critical safety and mobility repairs."
             ]
         }
     ],
     actionItems: [
         {
             person: "Chunnilal Patel",
-            task: "Collect 38mm and 40mm spanners from Mundra, dispatch alternator for 4390, and complete undercarriage assembly."
+            task: "Collect 38/40mm spanners from Mundra, dispatch 4390 alternator, and complete assembly."
         },
         {
             person: "Umesh Kumar",
-            task: "Deploy technician Krishan to Jaipur Airport and coordinate Anil Rai's site entry clearance at Korba."
+            task: "Deploy technician Krishan to Jaipur Airport and coordinate Korba entry tickets."
         },
         {
             person: "Vinod Pal",
-            task: "Collect fabricated cylinder piston from lathe workshop, assemble JLG 1500SJ leveling cylinder, and test for leaks."
+            task: "Collect fabricated piston from lathe shop, assemble JLG 1500SJ cylinder, and test for leaks."
         },
         {
             person: "Pandit Dhirendra Dubey",
-            task: "Move Zoomlion 450 outside for night shift seal fitting and install replacement pressure sensor on JCB 3246."
+            task: "Move Zoomlion 450 outside for night seal replacement and fit JCB 3246 sensor."
         },
         {
             person: "Pardeep Tomar",
-            task: "Install received relays on Genie S-65 today and resolve charger mismatch on lithium scissor lift 4047."
+            task: "Install received relays on Genie S-65 today and resolve charger mismatch on 4047."
         },
         {
             person: "Jitendra Budhauliya",
-            task: "Dispatch quality OEM seal directly to Vinod Pal, track Korba entry tickets, and inspect 5390 wash completion."
+            task: "Dispatch OEM seals directly to Vinod Pal, track Korba tickets, and inspect 5390 return."
         }
     ]
 };
