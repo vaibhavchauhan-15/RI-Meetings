@@ -6,12 +6,13 @@ import {
     fetchSearchIndex,
     invalidateMeetingCache 
 } from '../services/meetingService.js';
+import { supabase } from '../../../lib/api/apiClient.js';
 import { getUserErrorMessage } from '../../../lib/errors/AppError.js';
 
 /**
- * Custom hook managing all meeting-related data fetching, caching, and state
+ * Custom hook managing all meeting-related data fetching, caching, live Realtime updates, and state
  */
-export function useMeetingData({ initialYear = '2026', initialMonth = '09' } = {}) {
+export function useMeetingData({ initialYear = '2026', initialMonth = '09', onRemoteMeetingChange } = {}) {
     const [yearsData, setYearsData] = useState(null);
     const [selectedYear, setSelectedYear] = useState(initialYear);
     const [selectedMonth, setSelectedMonth] = useState(initialMonth);
@@ -26,9 +27,21 @@ export function useMeetingData({ initialYear = '2026', initialMonth = '09' } = {
     const [isLoadingMeeting, setIsLoadingMeeting] = useState(false);
     const [error, setError] = useState(null);
 
+    const selectedYearRef = useRef(selectedYear);
+    const selectedMonthRef = useRef(selectedMonth);
+    const selectedMeetingRef = useRef(selectedMeetingMeta);
+    const onRemoteChangeRef = useRef(onRemoteMeetingChange);
+
+    selectedYearRef.current = selectedYear;
+    selectedMonthRef.current = selectedMonth;
+    selectedMeetingRef.current = selectedMeetingMeta;
+    onRemoteChangeRef.current = onRemoteMeetingChange;
+
     // Initial Load: Years Index & Search Index
-    const loadInitialData = useCallback(async () => {
-        setIsLoadingInitial(true);
+    const loadInitialData = useCallback(async ({ preserveSelection = false } = {}) => {
+        if (!preserveSelection) {
+            setIsLoadingInitial(true);
+        }
         setError(null);
         try {
             const [years, searchIdx] = await Promise.all([
@@ -39,17 +52,21 @@ export function useMeetingData({ initialYear = '2026', initialMonth = '09' } = {
             setYearsData(years);
             setSearchIndex(searchIdx);
 
-            if (years.latestYear) {
-                setSelectedYear(years.latestYear);
-            }
-            if (years.latestMonth) {
-                setSelectedMonth(years.latestMonth);
+            if (!preserveSelection) {
+                if (years.latestYear) {
+                    setSelectedYear(years.latestYear);
+                }
+                if (years.latestMonth) {
+                    setSelectedMonth(years.latestMonth);
+                }
             }
         } catch (err) {
             console.error('[useMeetingData] Failed to load initial meeting indexes:', err);
             setError(getUserErrorMessage(err, 'Failed to connect to Reach database. Please refresh.'));
         } finally {
-            setIsLoadingInitial(false);
+            if (!preserveSelection) {
+                setIsLoadingInitial(false);
+            }
         }
     }, []);
 
@@ -132,14 +149,57 @@ export function useMeetingData({ initialYear = '2026', initialMonth = '09' } = {
         };
     }, [selectedMeetingMeta]);
 
-    const refreshData = useCallback(async () => {
+    const refreshData = useCallback(async ({ preserveSelection = false } = {}) => {
         invalidateMeetingCache();
-        await loadInitialData();
-        if (selectedYear && selectedMonth) {
-            const data = await fetchMonthIndex(selectedYear, selectedMonth);
+        await loadInitialData({ preserveSelection });
+        const yearToFetch = selectedYearRef.current;
+        const monthToFetch = selectedMonthRef.current;
+        if (yearToFetch && monthToFetch) {
+            const data = await fetchMonthIndex(yearToFetch, monthToFetch);
             setMonthData(data);
         }
-    }, [loadInitialData, selectedYear, selectedMonth]);
+        const activeMeta = selectedMeetingRef.current;
+        if (activeMeta && (activeMeta.id || activeMeta.date)) {
+            try {
+                const updatedDoc = await fetchMeetingDetail(activeMeta.id || activeMeta.date);
+                setFullMeetingDetail(updatedDoc);
+            } catch {
+                // Keep existing state if detail fetch fails transiently
+            }
+        }
+    }, [loadInitialData]);
+
+    // Subscribe to Supabase Realtime updates on public.meetings so automated Fireflies ingests appear live
+    useEffect(() => {
+        let debounceTimer = null;
+        if (typeof supabase?.channel !== 'function') return undefined;
+
+        const channel = supabase
+            .channel('meetings-live-sync')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'meetings' },
+                (payload) => {
+                    if (debounceTimer) clearTimeout(debounceTimer);
+                    debounceTimer = setTimeout(async () => {
+                        try {
+                            await refreshData({ preserveSelection: true });
+                            if (typeof onRemoteChangeRef.current === 'function') {
+                                onRemoteChangeRef.current(payload);
+                            }
+                        } catch (err) {
+                            console.warn('[useMeetingData] Realtime refresh failed:', err);
+                        }
+                    }, 400);
+                }
+            )
+            .subscribe();
+
+        return () => {
+            if (debounceTimer) clearTimeout(debounceTimer);
+            supabase.removeChannel(channel);
+        };
+    }, [refreshData]);
 
     const clearError = useCallback(() => setError(null), []);
 

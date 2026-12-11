@@ -47,6 +47,20 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Webhook Secret Verification BEFORE reading/validating payload (active if SYNC_WEBHOOK_SECRET is set)
+    const expectedSecret = Deno.env.get("SYNC_WEBHOOK_SECRET");
+    if (expectedSecret) {
+      const incomingSecret = req.headers.get("x-webhook-secret") || req.headers.get("x-api-key");
+      const authHeader = req.headers.get("authorization");
+      const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+      if (incomingSecret !== expectedSecret && bearerToken !== expectedSecret && bearerToken !== supabaseServiceKey) {
+        return new Response(JSON.stringify({ error: "Unauthorized: Invalid webhook secret or authorization token." }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
+        });
+      }
+    }
+
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
     const body = await req.json();
 
@@ -70,20 +84,6 @@ Deno.serve(async (req: Request) => {
     const holidayName = isHoliday ? (cleanOneLine(meetingData.holidayName) || "Holiday") : null;
     const noMeetingHeld = Boolean(meetingData.noMeetingHeld);
     const notRecorded = Boolean(meetingData.notRecorded);
-
-    // Webhook Secret Verification (Optional - active if SYNC_WEBHOOK_SECRET is set in Edge Function secrets)
-    const expectedSecret = Deno.env.get("SYNC_WEBHOOK_SECRET");
-    if (expectedSecret) {
-      const incomingSecret = req.headers.get("x-webhook-secret") || req.headers.get("x-api-key");
-      const authHeader = req.headers.get("authorization");
-      const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-      if (incomingSecret !== expectedSecret && bearerToken !== expectedSecret && bearerToken !== supabaseServiceKey) {
-        return new Response(JSON.stringify({ error: "Unauthorized: Invalid webhook secret or authorization token." }), {
-          status: 401,
-          headers: { ...corsHeaders, "Content-Type": "application/json" }
-        });
-      }
-    }
 
     // 1. Unbundle & clean breakdown machines (Strictly ONE MACHINE per card)
     const rawBreakdowns = Array.isArray(meetingData.breakdowns) ? meetingData.breakdowns : [];
@@ -167,52 +167,76 @@ Deno.serve(async (req: Request) => {
       }))
       .filter((d: { title: string }) => d.title);
 
-    // 5. Upsert master meeting row
-    const { error: meetErr } = await supabase
-      .from("meetings")
-      .upsert({
-        id: meetingId,
-        date: isoDate,
-        title,
-        focus,
-        is_holiday: isHoliday,
-        holiday_name: holidayName,
-        no_meeting_held: noMeetingHeld,
-        not_recorded: notRecorded,
-        breakdowns_count: machinesList.length,
-        parts_count: partsList.length,
-        directives_count: directiveList.length,
-        action_items_count: actionList.length,
-        updated_at: new Date().toISOString()
-      }, { onConflict: "id" });
+    // 5. Try atomic Postgres RPC first, falling back to sequential upsert if RPC isn't migrated yet
+    const rpcPayload = {
+      id: meetingId,
+      date: isoDate,
+      title,
+      focus,
+      is_holiday: isHoliday,
+      holiday_name: holidayName,
+      no_meeting_held: noMeetingHeld,
+      not_recorded: notRecorded,
+      breakdowns: machinesList.map(({ meeting_id: _mid, ...rest }) => rest),
+      parts: partsList.map(({ meeting_id: _mid, ...rest }) => rest),
+      directives: directiveList.map(({ meeting_id: _mid, ...rest }) => rest),
+      action_items: actionList.map(({ meeting_id: _mid, ...rest }) => rest)
+    };
 
-    if (meetErr) {
-      throw new Error(`Master meeting upsert error: ${meetErr.message}`);
-    }
+    const { error: rpcErr } = await supabase.rpc("upsert_meeting_report", { payload: rpcPayload });
 
-    // 6. Refresh child records atomically
-    await Promise.all([
-      supabase.from("breakdown_machines").delete().eq("meeting_id", meetingId),
-      supabase.from("meeting_parts").delete().eq("meeting_id", meetingId),
-      supabase.from("meeting_action_items").delete().eq("meeting_id", meetingId),
-      supabase.from("meeting_directives").delete().eq("meeting_id", meetingId)
-    ]);
+    if (rpcErr) {
+      if (!(rpcErr.message.includes("upsert_meeting_report") && rpcErr.message.includes("Could not find"))) {
+        throw new Error(`Atomic upsert RPC error: ${rpcErr.message}`);
+      }
 
-    if (machinesList.length > 0) {
-      const { error: bErr } = await supabase.from("breakdown_machines").insert(machinesList);
-      if (bErr) throw new Error(`Breakdowns insert error: ${bErr.message}`);
-    }
-    if (partsList.length > 0) {
-      const { error: pErr } = await supabase.from("meeting_parts").insert(partsList);
-      if (pErr) throw new Error(`Parts insert error: ${pErr.message}`);
-    }
-    if (actionList.length > 0) {
-      const { error: aErr } = await supabase.from("meeting_action_items").insert(actionList);
-      if (aErr) throw new Error(`Action items insert error: ${aErr.message}`);
-    }
-    if (directiveList.length > 0) {
-      const { error: dErr } = await supabase.from("meeting_directives").insert(directiveList);
-      if (dErr) throw new Error(`Directives insert error: ${dErr.message}`);
+      // Fallback sequential upsert
+      const { error: meetErr } = await supabase
+        .from("meetings")
+        .upsert({
+          id: meetingId,
+          date: isoDate,
+          title,
+          focus,
+          is_holiday: isHoliday,
+          holiday_name: holidayName,
+          no_meeting_held: noMeetingHeld,
+          not_recorded: notRecorded,
+          breakdowns_count: machinesList.length,
+          parts_count: partsList.length,
+          directives_count: directiveList.length,
+          action_items_count: actionList.length,
+          updated_at: new Date().toISOString()
+        }, { onConflict: "id" });
+
+      if (meetErr) {
+        throw new Error(`Master meeting upsert error: ${meetErr.message}`);
+      }
+
+      // 6. Refresh child records sequentially
+      await Promise.all([
+        supabase.from("breakdown_machines").delete().eq("meeting_id", meetingId),
+        supabase.from("meeting_parts").delete().eq("meeting_id", meetingId),
+        supabase.from("meeting_action_items").delete().eq("meeting_id", meetingId),
+        supabase.from("meeting_directives").delete().eq("meeting_id", meetingId)
+      ]);
+
+      if (machinesList.length > 0) {
+        const { error: bErr } = await supabase.from("breakdown_machines").insert(machinesList);
+        if (bErr) throw new Error(`Breakdowns insert error: ${bErr.message}`);
+      }
+      if (partsList.length > 0) {
+        const { error: pErr } = await supabase.from("meeting_parts").insert(partsList);
+        if (pErr) throw new Error(`Parts insert error: ${pErr.message}`);
+      }
+      if (actionList.length > 0) {
+        const { error: aErr } = await supabase.from("meeting_action_items").insert(actionList);
+        if (aErr) throw new Error(`Action items insert error: ${aErr.message}`);
+      }
+      if (directiveList.length > 0) {
+        const { error: dErr } = await supabase.from("meeting_directives").insert(directiveList);
+        if (dErr) throw new Error(`Directives insert error: ${dErr.message}`);
+      }
     }
 
     return new Response(JSON.stringify({

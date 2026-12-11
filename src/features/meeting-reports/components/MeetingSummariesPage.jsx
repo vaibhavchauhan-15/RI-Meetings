@@ -31,6 +31,13 @@ export default function MeetingSummariesPage({
     setSelectedMeeting: controlledSetSelectedMeeting,
     resetTrigger
 }) {
+    const toast = useToast();
+
+    const handleRemoteMeetingChange = useCallback((payload) => {
+        const displayTitle = payload?.new?.title || payload?.new?.date || 'Daily report';
+        toast.info(`Meeting report synced automatically (${displayTitle}).`, 'Live Update');
+    }, [toast]);
+
     // -------------------------------------------------------------
     // Data & State Management via Custom Hook
     // -------------------------------------------------------------
@@ -52,7 +59,7 @@ export default function MeetingSummariesPage({
         error,
         clearError,
         refreshData
-    } = useMeetingData();
+    } = useMeetingData({ onRemoteMeetingChange: handleRemoteMeetingChange });
 
     // Controlled vs Uncontrolled meeting selection
     const selectedMeetingMeta = controlledSelectedMeeting !== undefined ? controlledSelectedMeeting : hookSelectedMeetingMeta;
@@ -70,7 +77,6 @@ export default function MeetingSummariesPage({
     const [isExportingMonthExcel, setIsExportingMonthExcel] = useState(false);
     const [showScrollTop, setShowScrollTop] = useState(false);
     const [forbiddenResource, setForbiddenResource] = useState(null);
-    const toast = useToast();
 
     // Listen to real 403 Permission Denied events from API interceptor
     useEffect(() => {

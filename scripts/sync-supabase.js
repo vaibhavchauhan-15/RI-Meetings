@@ -194,42 +194,63 @@ export async function syncToSupabase(meetingData, options = { verify: true }) {
     const normalized = normalizeMeetingPayload(meetingData);
     const { master, breakdowns, parts, actionItems, directives, displayDate } = normalized;
 
-    // 1. Upsert master record
-    const { error: masterErr } = await supabaseAdmin
-        .from('meetings')
-        .upsert(master, { onConflict: 'id' });
+    const rpcPayload = {
+        id: master.id,
+        date: master.date,
+        title: master.title,
+        focus: master.focus,
+        is_holiday: master.is_holiday,
+        holiday_name: master.holiday_name,
+        no_meeting_held: master.no_meeting_held,
+        not_recorded: master.not_recorded,
+        breakdowns: breakdowns.map(({ meeting_id: _mid, ...rest }) => rest),
+        parts: parts.map(({ meeting_id: _mid, ...rest }) => rest),
+        directives: directives.map(({ meeting_id: _mid, ...rest }) => rest),
+        action_items: actionItems.map(({ meeting_id: _mid, ...rest }) => rest)
+    };
 
-    if (masterErr) {
-        throw new Error(`Master meeting upsert failed (${master.id}): ${masterErr.message}`);
-    }
+    const { error: rpcErr } = await supabaseAdmin.rpc('upsert_meeting_report', { payload: rpcPayload });
 
-    // 2. Clear old child records for this meeting
-    await Promise.all([
-        supabaseAdmin.from('breakdown_machines').delete().eq('meeting_id', master.id),
-        supabaseAdmin.from('meeting_parts').delete().eq('meeting_id', master.id),
-        supabaseAdmin.from('meeting_action_items').delete().eq('meeting_id', master.id),
-        supabaseAdmin.from('meeting_directives').delete().eq('meeting_id', master.id)
-    ]);
+    if (rpcErr) {
+        if (!(rpcErr.message.includes('upsert_meeting_report') && rpcErr.message.includes('Could not find'))) {
+            throw new Error(`Atomic upsert RPC failed (${master.id}): ${rpcErr.message}`);
+        }
 
-    // 3. Insert fresh child records
-    if (breakdowns.length > 0) {
-        const { error: bErr } = await supabaseAdmin.from('breakdown_machines').insert(breakdowns);
-        if (bErr) throw new Error(`Breakdowns insert failed: ${bErr.message}`);
-    }
+        // Fallback when Migration 06 RPC is not yet deployed
+        const { error: masterErr } = await supabaseAdmin
+            .from('meetings')
+            .upsert(master, { onConflict: 'id' });
 
-    if (parts.length > 0) {
-        const { error: pErr } = await supabaseAdmin.from('meeting_parts').insert(parts);
-        if (pErr) throw new Error(`Parts insert failed: ${pErr.message}`);
-    }
+        if (masterErr) {
+            throw new Error(`Master meeting upsert failed (${master.id}): ${masterErr.message}`);
+        }
 
-    if (actionItems.length > 0) {
-        const { error: aErr } = await supabaseAdmin.from('meeting_action_items').insert(actionItems);
-        if (aErr) throw new Error(`Action items insert failed: ${aErr.message}`);
-    }
+        await Promise.all([
+            supabaseAdmin.from('breakdown_machines').delete().eq('meeting_id', master.id),
+            supabaseAdmin.from('meeting_parts').delete().eq('meeting_id', master.id),
+            supabaseAdmin.from('meeting_action_items').delete().eq('meeting_id', master.id),
+            supabaseAdmin.from('meeting_directives').delete().eq('meeting_id', master.id)
+        ]);
 
-    if (directives.length > 0) {
-        const { error: dErr } = await supabaseAdmin.from('meeting_directives').insert(directives);
-        if (dErr) throw new Error(`Directives insert failed: ${dErr.message}`);
+        if (breakdowns.length > 0) {
+            const { error: bErr } = await supabaseAdmin.from('breakdown_machines').insert(breakdowns);
+            if (bErr) throw new Error(`Breakdowns insert failed: ${bErr.message}`);
+        }
+
+        if (parts.length > 0) {
+            const { error: pErr } = await supabaseAdmin.from('meeting_parts').insert(parts);
+            if (pErr) throw new Error(`Parts insert failed: ${pErr.message}`);
+        }
+
+        if (actionItems.length > 0) {
+            const { error: aErr } = await supabaseAdmin.from('meeting_action_items').insert(actionItems);
+            if (aErr) throw new Error(`Action items insert failed: ${aErr.message}`);
+        }
+
+        if (directives.length > 0) {
+            const { error: dErr } = await supabaseAdmin.from('meeting_directives').insert(directives);
+            if (dErr) throw new Error(`Directives insert failed: ${dErr.message}`);
+        }
     }
 
     const result = {

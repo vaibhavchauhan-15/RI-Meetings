@@ -1,0 +1,11 @@
+# Reach International - Supabase Project & Edge Functions Configuration
+project_id = "mwtfftedrtxiegawgssf"
+
+[functions.fireflies-webhook]
+# Fireflies.ai Webhooks V2 authenticates via HMAC-SHA256 (X-Hub-Signature),
+# not Supabase user JWTs. Gateway JWT verification must be disabled.
+verify_jwt = false
+
+[functions.sync-meeting-webhook]
+# Authenticated inside the Edge Function via SYNC_WEBHOOK_SECRET or service_role.
+verify_jwt = false
