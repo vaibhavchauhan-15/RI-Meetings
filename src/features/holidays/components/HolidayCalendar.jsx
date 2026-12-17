@@ -6,15 +6,15 @@ import UpcomingHolidays from './UpcomingHolidays';
 import { useHolidayCalendar } from '../hooks/useHolidayCalendar.js';
 
 /**
- * HolidayCalendar Component
- * Production-ready 2026 Indian Festival & Company Holiday Calendar for Reach International.
- * Integrates CalendarHeader, CalendarGrid, HolidayDetails, and UpcomingHolidays.
+ * HolidayCalendar Component — Phase 2 Balanced Bento Layout
+ * - Left Column: Spacious geometric month calendar + legend (fits cleanly above the fold)
+ * - Right Column: Dedicated Selected Day spotlight card above Upcoming Holidays & Events
+ * - Responsive single-column flow on mobile & tablet; 12-column balanced bento grid on desktop
  */
 export default function HolidayCalendar({
-    initialMonth, // optional '01' - '12' or number 1 - 12
-    initialDate,  // optional 'YYYY-MM-DD'
-    onClose,      // optional close callback when used in a mobile drawer or modal
-    onMonthChange, // optional callback when month changes
+    initialMonth,
+    initialDate,
+    onMonthChange,
     className = ''
 }) {
     const {
@@ -34,42 +34,43 @@ export default function HolidayCalendar({
     });
 
     return (
-        <aside 
-            className={`bg-white border border-border-light rounded-xl sm:rounded-2xl shadow-card p-2.5 sm:p-3 flex flex-col gap-2 w-full transition-all duration-200 ${className}`}
+        <aside
+            className={`grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 w-full items-start ${className}`}
             aria-label="2026 Reach International Calendar"
         >
-            {/* Header: Combined Month & Navigation in single compact row */}
-            <CalendarHeader 
-                currentMonth={currentMonth}
-                currentYear={currentYear}
-                onPrevMonth={handlePrevMonth}
-                onNextMonth={handleNextMonth}
-                onToday={handleToday}
-                onNavigateMonth={handleNavigateMonth}
-                onClose={onClose}
-            />
+            {/* Left Column: Month Calendar Card */}
+            <div className="lg:col-span-7 bg-white border border-slate-200/80 rounded-[22px] shadow-bento p-4 sm:p-5 lg:p-6 flex flex-col gap-3.5">
+                <CalendarHeader
+                    currentMonth={currentMonth}
+                    currentYear={currentYear}
+                    onPrevMonth={handlePrevMonth}
+                    onNextMonth={handleNextMonth}
+                    onToday={handleToday}
+                    onNavigateMonth={handleNavigateMonth}
+                />
 
-            {/* Grid: 7 columns, touch gestures, APG keyboard nav, semantic indicators, micro-legend */}
-            <CalendarGrid 
-                currentMonth={currentMonth}
-                currentYear={currentYear}
-                selectedDate={selectedDate}
-                onSelectDate={handleSelectDate}
-                onNavigateMonth={handleNavigateMonth}
-                onPrevMonth={handlePrevMonth}
-                onNextMonth={handleNextMonth}
-            />
+                <CalendarGrid
+                    currentMonth={currentMonth}
+                    currentYear={currentYear}
+                    selectedDate={selectedDate}
+                    onSelectDate={handleSelectDate}
+                    onNavigateMonth={handleNavigateMonth}
+                    onPrevMonth={handlePrevMonth}
+                    onNextMonth={handleNextMonth}
+                />
+            </div>
 
-            {/* Details: Compact Selected Holiday / Festival / Working Day summary */}
-            <HolidayDetails 
-                selectedDate={selectedDate}
-            />
+            {/* Right Column: Selected Day Card + Upcoming Holidays & Festivals */}
+            <div className="lg:col-span-5 flex flex-col gap-4">
+                <HolidayDetails selectedDate={selectedDate} />
 
-            {/* Upcoming Events: Interactive filterable list with non-clipping categories and compact cards */}
-            <UpcomingHolidays 
-                selectedDate={selectedDate}
-                onSelectDate={handleSelectDate}
-            />
+                <div className="bg-white border border-slate-200/80 rounded-[22px] shadow-bento p-4 sm:p-5">
+                    <UpcomingHolidays
+                        selectedDate={selectedDate}
+                        onSelectDate={handleSelectDate}
+                    />
+                </div>
+            </div>
         </aside>
     );
 }

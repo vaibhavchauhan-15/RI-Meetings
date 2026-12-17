@@ -10,11 +10,13 @@
 
   body {
     font-family: 'Poppins', -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #ffffff;
+    background-color: #f4f6f9;
     color: #0f172a;
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   #root {
@@ -22,27 +24,27 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    background-color: #ffffff;
+    background-color: #f4f6f9;
   }
 
   ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 4px;
+    background: rgba(148, 163, 184, 0.45);
+    border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: rgba(100, 116, 139, 0.7);
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 transparent;
+    scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
   }
 }
 
@@ -53,35 +55,89 @@
   .clip-chevron-lg {
     clip-path: polygon(16px 0%, 100% 0%, 100% 100%, 16px 100%, 0% 50%);
   }
+  .no-scrollbar::-webkit-scrollbar,
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+  .no-scrollbar,
   .scrollbar-none {
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
 
-  /* Dedicated In-Bounds Custom Scrollbar */
+  /* Subtle diagonal hatch for weekend / non-working calendar cells (matches reference design) */
+  .bg-hatch-subtle {
+    background-color: #f4f6fa;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(148, 163, 184, 0.16),
+      rgba(148, 163, 184, 0.16) 4px,
+      transparent 4px,
+      transparent 9px
+    );
+  }
+
+  .bg-hatch-rose {
+    background-color: #fff5f6;
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(244, 63, 94, 0.11),
+      rgba(244, 63, 94, 0.11) 4px,
+      transparent 4px,
+      transparent 9px
+    );
+  }
+
+  /* Soft right edge fade for horizontally scrollable filter pills on small viewports */
+  .scroll-fade-x {
+    mask-image: linear-gradient(to right, black 0%, black calc(100% - 20px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 20px), transparent 100%);
+  }
+
+  /* Dedicated Sleek Floating Scrollbar (Hidden chrome on mobile/touch for native feel) */
+  .custom-scrollbar {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+  }
   .custom-scrollbar::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: #f1f5f9;
-    border-radius: 9999px;
+    background: transparent;
     margin: 6px 0;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
+    background: rgba(148, 163, 184, 0.45);
     border-radius: 9999px;
-    border: 1px solid #f1f5f9;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: rgba(100, 116, 139, 0.7);
   }
-  .custom-scrollbar {
-    scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 #f1f5f9;
+
+  @media (max-width: 768px), (hover: none) and (pointer: coarse) {
+    *:not(.clean-table-responsive) {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    *:not(.clean-table-responsive)::-webkit-scrollbar {
+      width: 0px;
+      height: 0px;
+      display: none;
+    }
+    .clean-table-responsive {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+    }
+    .clean-table-responsive::-webkit-scrollbar {
+      height: 3px;
+    }
+    .clean-table-responsive::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
   }
 
   /* Global Top Scroll Fade & Blur Mask Utilities */

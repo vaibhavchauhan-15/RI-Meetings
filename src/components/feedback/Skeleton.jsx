@@ -2,36 +2,42 @@ import React from 'react';
 
 /**
  * Reach International Operations - Animated Skeleton Loaders
- * Meets strict design rules: Layout-matching animated skeleton loaders instead of isolated spinners.
+ * Layout-matching animated skeleton frames matching the Phase 1 Bento design.
  */
 
-export function Skeleton({ className = '', rounded = 'rounded-md', ...props }) {
+export function Skeleton({ className = '', rounded = 'rounded-lg', ...props }) {
     return (
         <div
-            className={`animate-pulse bg-slate-200/80 ${rounded} ${className}`}
+            className={`animate-pulse bg-slate-200/75 ${rounded} ${className}`}
             {...props}
         />
     );
 }
 
 /**
- * Skeleton loader matching a single Meeting Card in the stream
+ * Skeleton loader matching a Bento Meeting Card in the grid
  */
 export function MeetingCardSkeleton() {
     return (
-        <div className="bg-white border border-border-light rounded-xl p-3.5 flex flex-col gap-2.5 animate-pulse">
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                    <Skeleton className="w-16 h-5" rounded="rounded-md" />
-                    <Skeleton className="w-20 h-4" rounded="rounded-md" />
+        <div className="bg-white border border-slate-200/80 rounded-[20px] p-4 flex flex-col justify-between gap-3 animate-pulse shadow-2xs h-full min-h-[146px]">
+            <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                    <Skeleton className="w-11 h-11" rounded="rounded-2xl" />
+                    <div className="flex flex-col gap-1.5">
+                        <Skeleton className="w-24 h-4" rounded="rounded-md" />
+                        <Skeleton className="w-16 h-3" rounded="rounded-md" />
+                    </div>
                 </div>
-                <Skeleton className="w-16 h-5" rounded="rounded-full" />
+                <Skeleton className="w-24 h-6" rounded="rounded-full" />
             </div>
-            <Skeleton className="w-3/4 h-3.5" rounded="rounded-md" />
-            <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
-                <Skeleton className="w-14 h-4" rounded="rounded-md" />
-                <Skeleton className="w-14 h-4" rounded="rounded-md" />
-                <Skeleton className="w-14 h-4" rounded="rounded-md" />
+            <div className="flex flex-col gap-1.5">
+                <Skeleton className="w-full h-3.5" rounded="rounded-md" />
+                <Skeleton className="w-4/5 h-3.5" rounded="rounded-md" />
+            </div>
+            <div className="flex items-center gap-2 pt-2.5 border-t border-slate-100">
+                <Skeleton className="w-16 h-5" rounded="rounded-full" />
+                <Skeleton className="w-20 h-5" rounded="rounded-full" />
+                <Skeleton className="w-18 h-5" rounded="rounded-full" />
             </div>
         </div>
     );
@@ -42,46 +48,48 @@ export function MeetingCardSkeleton() {
  */
 export function MeetingDocumentSkeleton() {
     return (
-        <div className="bg-white border border-border-light rounded-2xl shadow-card p-4 sm:p-6 lg:p-8 flex flex-col gap-6 animate-pulse">
-            {/* Header placeholder */}
-            <div className="flex flex-col gap-3 pb-6 border-b border-border-light">
+        <div className="bg-white border border-slate-200/80 rounded-[22px] shadow-bento p-5 sm:p-6 lg:p-8 flex flex-col gap-6 animate-pulse">
+            <div className="flex flex-col gap-3.5 pb-6 border-b border-slate-100">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex items-center gap-3">
+                        <Skeleton className="w-12 h-12" rounded="rounded-2xl" />
+                        <div className="flex flex-col gap-2">
+                            <Skeleton className="w-40 h-7" rounded="rounded-lg" />
+                            <Skeleton className="w-24 h-4" rounded="rounded-full" />
+                        </div>
+                    </div>
+                    <div className="flex gap-2">
+                        <Skeleton className="w-20 h-9" rounded="rounded-full" />
+                        <Skeleton className="w-20 h-9" rounded="rounded-full" />
+                        <Skeleton className="w-24 h-9" rounded="rounded-full" />
+                    </div>
+                </div>
+                <Skeleton className="w-full h-12" rounded="rounded-2xl" />
+            </div>
+
+            <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                    <Skeleton className="w-48 h-7 sm:h-8" rounded="rounded-lg" />
+                    <Skeleton className="w-56 h-5" rounded="rounded-md" />
                     <Skeleton className="w-24 h-6" rounded="rounded-full" />
                 </div>
-                <Skeleton className="w-full max-w-xl h-4" rounded="rounded-md" />
-                <div className="flex gap-2 pt-2">
-                    <Skeleton className="w-20 h-6" rounded="rounded-md" />
-                    <Skeleton className="w-20 h-6" rounded="rounded-md" />
-                    <Skeleton className="w-20 h-6" rounded="rounded-md" />
-                </div>
-            </div>
-
-            {/* Section 1: Breakdowns placeholder */}
-            <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-2">
-                    <Skeleton className="w-6 h-6" rounded="rounded-md" />
-                    <Skeleton className="w-40 h-5" rounded="rounded-md" />
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                    <div className="p-4 rounded-xl border border-border-light bg-slate-50/50 flex flex-col gap-2.5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex flex-col gap-2.5">
                         <Skeleton className="w-1/2 h-4" rounded="rounded-md" />
-                        <Skeleton className="w-full h-10" rounded="rounded-md" />
-                        <Skeleton className="w-3/4 h-8" rounded="rounded-md" />
+                        <Skeleton className="w-full h-10" rounded="rounded-xl" />
+                        <Skeleton className="w-3/4 h-8" rounded="rounded-xl" />
                     </div>
-                    <div className="p-4 rounded-xl border border-border-light bg-slate-50/50 flex flex-col gap-2.5">
+                    <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex flex-col gap-2.5">
                         <Skeleton className="w-1/2 h-4" rounded="rounded-md" />
-                        <Skeleton className="w-full h-10" rounded="rounded-md" />
-                        <Skeleton className="w-3/4 h-8" rounded="rounded-md" />
+                        <Skeleton className="w-full h-10" rounded="rounded-xl" />
+                        <Skeleton className="w-3/4 h-8" rounded="rounded-xl" />
                     </div>
                 </div>
             </div>
 
-            {/* Section 2: Table placeholder */}
             <div className="flex flex-col gap-3">
-                <Skeleton className="w-36 h-5" rounded="rounded-md" />
-                <div className="rounded-xl border border-border-light p-3 flex flex-col gap-2">
-                    <Skeleton className="w-full h-8" rounded="rounded-md" />
+                <Skeleton className="w-44 h-5" rounded="rounded-md" />
+                <div className="rounded-2xl border border-slate-200/80 p-4 flex flex-col gap-2.5">
+                    <Skeleton className="w-full h-8" rounded="rounded-lg" />
                     <Skeleton className="w-full h-6" rounded="rounded-md" />
                     <Skeleton className="w-full h-6" rounded="rounded-md" />
                 </div>
@@ -91,28 +99,27 @@ export function MeetingDocumentSkeleton() {
 }
 
 /**
- * Skeleton loader matching the 7x5 Holiday Calendar Grid
+ * Skeleton loader matching the Phase 1 Bento Calendar Grid
  */
 export function CalendarSkeleton() {
     return (
-        <div className="bg-white border border-border-light rounded-2xl shadow-card p-3 sm:p-4 flex flex-col gap-3 animate-pulse">
-            <div className="flex items-center justify-between pb-2 border-b border-border-light">
-                <Skeleton className="w-32 h-6" rounded="rounded-md" />
+        <div className="bg-white border border-slate-200/80 rounded-[22px] shadow-bento p-4 sm:p-5 flex flex-col gap-4 animate-pulse">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <Skeleton className="w-36 h-7" rounded="rounded-full" />
                 <div className="flex gap-1.5">
-                    <Skeleton className="w-7 h-7" rounded="rounded-lg" />
-                    <Skeleton className="w-7 h-7" rounded="rounded-lg" />
+                    <Skeleton className="w-8 h-8" rounded="rounded-full" />
+                    <Skeleton className="w-8 h-8" rounded="rounded-full" />
+                    <Skeleton className="w-16 h-8" rounded="rounded-full" />
                 </div>
             </div>
-            {/* Days header */}
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-1.5">
                 {Array.from({ length: 7 }).map((_, i) => (
-                    <Skeleton key={i} className="w-full h-4" rounded="rounded-sm" />
+                    <Skeleton key={i} className="w-full h-4" rounded="rounded-full" />
                 ))}
             </div>
-            {/* Grid cells */}
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-1.5">
                 {Array.from({ length: 35 }).map((_, i) => (
-                    <Skeleton key={i} className="w-full h-9 sm:h-10" rounded="rounded-lg" />
+                    <Skeleton key={i} className="w-full h-10 sm:h-11" rounded="rounded-xl" />
                 ))}
             </div>
         </div>
@@ -124,8 +131,8 @@ export function CalendarSkeleton() {
  */
 export function TableSkeleton({ rows = 4, cols = 3 }) {
     return (
-        <div className="w-full rounded-xl border border-border-light overflow-hidden bg-white animate-pulse">
-            <div className="bg-slate-50 border-b border-border-light p-3 flex gap-3">
+        <div className="w-full rounded-2xl border border-slate-200/80 overflow-hidden bg-white animate-pulse">
+            <div className="bg-slate-50 border-b border-slate-100 p-3.5 flex gap-3">
                 {Array.from({ length: cols }).map((_, i) => (
                     <Skeleton key={i} className="flex-1 h-4" rounded="rounded-md" />
                 ))}

@@ -1,38 +1,33 @@
 import React, { useRef, useMemo, useCallback } from 'react';
-import { 
-    WEEKDAY_LABELS, 
-    getDaysInMonth, 
-    getFirstDayOfWeek, 
+import {
+    WEEKDAY_LABELS,
+    getDaysInMonth,
+    getFirstDayOfWeek,
     formatFullHolidayDate,
-    isSundayDate 
+    isSundayDate
 } from '../utils/holidayDateUtils.js';
-import { 
+import {
     HOLIDAYS_BY_DATE_2026,
-    EVENTS_BY_DATE_2026 
+    EVENTS_BY_DATE_2026
 } from '../data/companyHolidays2026.js';
 
 /**
- * CalendarGrid Component
- * Highly compact, accessible, mobile & desktop optimized 7-column calendar grid.
- * 
- * Features:
- * - Compact spacing and uniform date-cell sizes
- * - Event indicators directly below date numbers
- * - Clear selected (Blue), today (Blue ring), holiday (Green subtle tint), and Sunday (Red) states
- * - Standardized semantic colors and accessible text descriptions
- * - Touch swipe gestures for mobile
- * - Full W3C APG grid keyboard navigation
+ * CalendarGrid Component — Phase 2 Clean Calendar Polish
+ * Clean, geometric, zero-ellipsis calendar tiles across mobile, tablet, and desktop:
+ * - No truncated micro-text inside grid boxes; full context appears cleanly in Selected Day & tooltips
+ * - Rose-hatched Sunday Weekly Off tiles with rose indicator dot matching legend 1-for-1
+ * - Emerald Company Holiday tiles & warm amber Festival tiles with crisp indicator dots
+ * - Touch swipe navigation + full W3C APG grid keyboard navigation
  */
 export default function CalendarGrid({
-    currentMonth, // 1 to 12
+    currentMonth,
     currentYear = 2026,
-    selectedDate, // 'YYYY-MM-DD'
+    selectedDate,
     onSelectDate,
     onNavigateMonth,
     onPrevMonth,
     onNextMonth
 }) {
-    // Touch swipe refs for mobile smooth gestures
     const touchStartX = useRef(null);
     const touchStartY = useRef(null);
 
@@ -45,8 +40,7 @@ export default function CalendarGrid({
         if (touchStartX.current === null || touchStartY.current === null) return;
         const deltaX = e.changedTouches[0].clientX - touchStartX.current;
         const deltaY = e.changedTouches[0].clientY - touchStartY.current;
-        
-        // Horizontal swipe threshold (> 45px and predominantly horizontal)
+
         if (Math.abs(deltaX) > 45 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5) {
             if (deltaX < 0 && onNextMonth) {
                 onNextMonth();
@@ -58,18 +52,15 @@ export default function CalendarGrid({
         touchStartY.current = null;
     };
 
-    // Calculate system today date
     const todayISO = useMemo(() => {
         const today = new Date();
         return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     }, []);
 
-    // Compute grid cells with memoization
     const { allCells, daysInCurrentMonth } = useMemo(() => {
         const daysInMonth = getDaysInMonth(currentYear, currentMonth);
-        const startDayOfWeek = getFirstDayOfWeek(currentYear, currentMonth); // 0 = Sun ... 6 = Sat
+        const startDayOfWeek = getFirstDayOfWeek(currentYear, currentMonth);
 
-        // Trailing cells from previous month
         const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
         const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
         const daysInPrevMonth = getDaysInMonth(prevYear, prevMonth);
@@ -91,7 +82,6 @@ export default function CalendarGrid({
             });
         }
 
-        // Current month cells
         const current = [];
         for (let day = 1; day <= daysInMonth; day++) {
             const monthStr = String(currentMonth).padStart(2, '0');
@@ -108,7 +98,6 @@ export default function CalendarGrid({
             });
         }
 
-        // Leading cells for next month
         const totalSoFar = trailing.length + current.length;
         const remainder = totalSoFar % 7;
         const daysNeeded = remainder === 0 ? 0 : 7 - remainder;
@@ -137,7 +126,6 @@ export default function CalendarGrid({
         };
     }, [currentMonth, currentYear]);
 
-    // Keyboard navigation across calendar grid (W3C APG Grid Pattern)
     const handleKeyDown = useCallback((e) => {
         if (!selectedDate) return;
         const [y, m, d] = selectedDate.split('-').map(Number);
@@ -189,9 +177,9 @@ export default function CalendarGrid({
             const nm = targetDate.getMonth() + 1;
             const nd = targetDate.getDate();
             const newIso = `${ny}-${String(nm).padStart(2, '0')}-${String(nd).padStart(2, '0')}`;
-            
+
             if (nm !== currentMonth && onNavigateMonth) {
-                onNavigateMonth(nm, ny);
+                onNavigateMonth(nm, newIso);
             }
             onSelectDate(newIso);
 
@@ -203,23 +191,21 @@ export default function CalendarGrid({
     }, [selectedDate, currentMonth, currentYear, daysInCurrentMonth, onNavigateMonth, onPrevMonth, onNextMonth, onSelectDate]);
 
     return (
-        <div 
-            className="w-full flex flex-col gap-1 select-none" 
-            role="region" 
+        <div
+            className="w-full flex flex-col gap-2.5 select-none"
+            role="region"
             aria-label="Month Calendar Grid"
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
             onKeyDown={handleKeyDown}
         >
-            {/* Weekday Column Headers (Sun to Sat) */}
-            <div className="grid grid-cols-7 gap-1 text-center py-0.5 border-b border-slate-100" role="row">
+            {/* Weekday Column Headers */}
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center py-1" role="row">
                 {WEEKDAY_LABELS.map((w, idx) => (
-                    <div 
+                    <div
                         key={w.full}
-                        className={`text-[10px] sm:text-[11px] font-bold ${
-                            idx === 0 
-                                ? 'text-red-500' 
-                                : 'text-slate-500'
+                        className={`text-[11px] font-semibold tracking-wide ${
+                            idx === 0 ? 'text-rose-500' : 'text-slate-400'
                         }`}
                         title={idx === 0 ? `${w.full} (Sunday Weekly Off)` : w.full}
                         role="columnheader"
@@ -231,20 +217,20 @@ export default function CalendarGrid({
                 ))}
             </div>
 
-            {/* 7-Column Calendar Grid Cells */}
-            <div className="grid grid-cols-7 gap-1 pt-0.5" role="grid">
+            {/* 7-Column Clean Geometric Grid */}
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="grid">
                 {allCells.map((cell) => {
                     const isSunday = isSundayDate(cell.isoDate);
                     const isSelected = selectedDate === cell.isoDate;
                     const isCompanyHoliday = Boolean(cell.holiday);
                     const hasFestivals = cell.events.length > 0 && !isCompanyHoliday;
+                    const hasMultipleEvents = cell.events.length > 1;
                     const isToday = cell.isoDate === todayISO;
 
-                    // Accessible descriptions
                     let ariaLabel = cell.isCurrentMonth
                         ? formatFullHolidayDate(cell.isoDate)
                         : `${cell.day} ${cell.month}/${cell.year}`;
-                    
+
                     let titleText = undefined;
                     if (isCompanyHoliday) {
                         ariaLabel += ` - ${cell.holiday.name} (Official Company Holiday - Operations Closed)`;
@@ -263,38 +249,25 @@ export default function CalendarGrid({
                         titleText = `Sunday Weekly Off (Operations Closed)`;
                     }
 
-                    // Semantic cell classes:
-                    // Compact square cells with subtle backgrounds instead of thick outlines
-                    let cellClasses = "relative w-full aspect-square max-w-[36px] max-h-[36px] sm:max-w-[40px] sm:max-h-[40px] mx-auto flex flex-col items-center justify-center rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ";
-
+                    let surfaceClass = '';
                     if (!cell.isCurrentMonth) {
-                        cellClasses += "text-slate-300 hover:text-slate-500 hover:bg-slate-50/60 font-normal ";
+                        surfaceClass = 'text-slate-300 font-normal hover:text-slate-400 hover:bg-slate-50/70';
                     } else if (isSelected) {
-                        // Blue: selected date or primary interaction
-                        cellClasses += "bg-blue-600 text-white font-black shadow-sm ring-2 ring-blue-300 ";
+                        surfaceClass = 'bg-[#0066cc] text-white font-bold shadow-pill-active ring-2 ring-blue-200/90';
                     } else if (isCompanyHoliday) {
-                        // Green: company holiday / closed (subtle emerald tint, no thick border)
-                        cellClasses += "bg-emerald-50 text-emerald-950 font-bold hover:bg-emerald-100/80 active:scale-95 ";
-                        if (isToday) cellClasses += "ring-2 ring-inset ring-blue-500 ";
+                        surfaceClass = 'bg-emerald-50/95 text-emerald-950 font-bold border border-emerald-200/90 hover:bg-emerald-100/80 active:scale-95';
+                        if (isToday) surfaceClass += ' ring-2 ring-[#0066cc] ring-offset-1';
                     } else if (hasFestivals) {
-                        // Amber: festival / working day (subtle warm amber tint, no thick border)
-                        cellClasses += "bg-amber-50/70 font-bold hover:bg-amber-100/70 active:scale-95 ";
-                        if (isSunday) {
-                            cellClasses += "text-red-600 ";
-                        } else {
-                            cellClasses += "text-slate-900 ";
-                        }
-                        if (isToday) cellClasses += "ring-2 ring-inset ring-blue-500 ";
+                        surfaceClass = `bg-amber-50/85 border border-amber-200/80 font-semibold hover:bg-amber-100/75 active:scale-95 ${
+                            isSunday ? 'text-rose-600' : 'text-slate-900'
+                        }`;
+                        if (isToday) surfaceClass += ' ring-2 ring-[#0066cc] ring-offset-1';
                     } else if (isSunday) {
-                        // Red: Sunday weekly off
-                        cellClasses += "text-red-500 font-bold hover:bg-red-50/60 active:scale-95 ";
-                        if (isToday) cellClasses += "ring-2 ring-inset ring-blue-500 ";
+                        surfaceClass = 'bg-hatch-rose text-rose-600 font-semibold border border-rose-200/60 hover:border-rose-300 active:scale-95';
+                        if (isToday) surfaceClass += ' ring-2 ring-[#0066cc] ring-offset-1';
                     } else {
-                        // Regular working day
-                        cellClasses += "text-slate-700 font-semibold hover:bg-slate-100 active:scale-95 ";
-                        if (isToday) {
-                            cellClasses += "ring-2 ring-inset ring-blue-500 text-blue-900 font-black bg-blue-50/40 ";
-                        }
+                        surfaceClass = 'bg-white text-slate-800 font-semibold border border-slate-100 hover:bg-slate-50 hover:border-slate-200 active:scale-95';
+                        if (isToday) surfaceClass += ' ring-2 ring-[#0066cc] ring-offset-1 text-[#0066cc] font-bold bg-blue-50/40';
                     }
 
                     return (
@@ -305,10 +278,10 @@ export default function CalendarGrid({
                             onClick={() => {
                                 onSelectDate(cell.isoDate);
                                 if (!cell.isCurrentMonth && onNavigateMonth) {
-                                    onNavigateMonth(cell.month, cell.year);
+                                    onNavigateMonth(cell.month, cell.isoDate);
                                 }
                             }}
-                            className={cellClasses}
+                            className={`relative w-full h-11 sm:h-[52px] lg:h-[56px] flex items-center justify-center rounded-xl sm:rounded-2xl text-[13px] sm:text-sm transition-all duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 tabular-nums ${surfaceClass}`}
                             role="gridcell"
                             tabIndex={isSelected ? 0 : -1}
                             aria-selected={isSelected}
@@ -316,37 +289,29 @@ export default function CalendarGrid({
                             aria-label={ariaLabel}
                             title={titleText}
                         >
-                            {/* Date number */}
                             <span className="leading-none">{cell.day}</span>
-
-                            {/* Indicator dot directly below date */}
-                            <div className="h-1.5 flex items-center justify-center gap-0.5 mt-0.5">
-                                {isCompanyHoliday ? (
-                                    <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-emerald-500'}`} />
-                                ) : hasFestivals ? (
-                                    <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-amber-500'}`} />
-                                ) : isToday ? (
-                                    <span className={`w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-blue-500'}`} />
-                                ) : null}
-                            </div>
                         </button>
                     );
                 })}
             </div>
 
-            {/* Compact Micro-Legend: Green Holiday, Amber Festival, Red Weekly off */}
-            <div className="flex items-center justify-center gap-3.5 pt-1.5 border-t border-slate-100 text-[10px] text-slate-500 select-none flex-wrap">
-                <span className="flex items-center gap-1.5 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                    <span>Holiday</span>
+            {/* Clean Dot-Free Legend Matching Tile Treatments */}
+            <div className="flex items-center justify-center gap-x-4 sm:gap-x-5 gap-y-2 pt-3.5 mt-1 border-t border-slate-100 text-[11px] sm:text-[11.5px] text-slate-500 select-none flex-wrap">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                    <span className="w-3 h-3 rounded-[4px] bg-emerald-100 border border-emerald-300" />
+                    <span>Company Holiday</span>
                 </span>
-                <span className="flex items-center gap-1.5 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                    <span className="w-3 h-3 rounded-[4px] bg-amber-100 border border-amber-300" />
                     <span>Festival</span>
                 </span>
-                <span className="flex items-center gap-1.5 font-medium">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                    <span className="w-3 h-3 rounded-[4px] bg-rose-100 border border-rose-300 calendar-sunday-hatch" />
                     <span>Weekly off</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                    <span className="w-3 h-3 rounded-[4px] bg-blue-50/70 ring-[1.5px] ring-[#0066cc]" />
+                    <span>Today</span>
                 </span>
             </div>
         </div>

@@ -1,140 +1,78 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, X, ArrowLeft } from 'lucide-react';
+import React from 'react';
+import { LayoutGrid, CalendarDays } from 'lucide-react';
 
 /**
  * Navbar Component for Reach International
- * Adheres strictly to design.md specifications:
- * - Clean plain white background (#ffffff)
- * - Standard App Header sizing (H: 64px desktop / H: 56px mobile)
- * - Standard 4px/8px padding grid (Desktop: 0 28px, Mobile: 0 12px)
- * - Accessible logo image (/logo.png) with touch-target ergonomics
- * - Fluid mobile-optimized search input with smooth expansion on focus
- * - Zero overlap architecture with flex layout integration
+ * Minimal, mobile- & web-optimized top bar:
+ * - Pure white surface (#ffffff) with subtle hairline border
+ * - Brand logo on left
+ * - Segmented Reports | Calendar toggle switch on top right
  */
-export const Navbar = React.memo(function Navbar({ 
+export const Navbar = React.memo(function Navbar({
     onLogoClick,
-    searchQuery = '',
-    onSearchChange
+    activeDashboardTab = 'meetings',
+    onSelectTab
 }) {
-    const [isMobile, setIsMobile] = useState(false);
-    const [isMobileExpanded, setIsMobileExpanded] = useState(false);
-    const inputRef = useRef(null);
-
-    useEffect(() => {
-        const checkMobile = () => {
-            const mobile = window.innerWidth < 640;
-            setIsMobile(mobile);
-            if (!mobile) {
-                setIsMobileExpanded(false);
-            }
-        };
-        checkMobile();
-        window.addEventListener('resize', checkMobile);
-        return () => window.removeEventListener('resize', checkMobile);
-    }, []);
-
-    const handleMobileBack = () => {
-        setIsMobileExpanded(false);
-        onSearchChange?.('');
-        if (inputRef.current) {
-            inputRef.current.blur();
-        }
-    };
-
-    const handleLogoPress = () => {
-        setIsMobileExpanded(false);
-        onLogoClick?.();
-    };
+    const isCalendar = activeDashboardTab === 'calendar';
 
     return (
-        <header 
-            className="w-full bg-white border-b border-border-light h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 lg:px-7 z-30 flex-shrink-0 select-none shadow-2xs"
+        <header
+            className="w-full bg-white border-b border-slate-200/80 h-14 sm:h-16 flex items-center justify-between px-3 sm:px-6 z-30 flex-shrink-0 select-none"
             role="banner"
         >
-            <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-2 sm:gap-4 relative">
-                
-                {/* Mobile Search Back Button (Visible when search is expanded on mobile) */}
-                {isMobile && isMobileExpanded && (
-                    <button
-                        type="button"
-                        onClick={handleMobileBack}
-                        className="p-2 -ml-1 text-slate-700 hover:text-slate-900 rounded-lg hover:bg-slate-100 flex items-center justify-center flex-shrink-0 active:scale-95 transition-transform min-w-[40px] min-h-[40px] cursor-pointer"
-                        aria-label="Back to dashboard view"
-                    >
-                        <ArrowLeft className="w-5 h-5 text-slate-700 transition-transform duration-200 group-hover:-translate-x-1" />
-                    </button>
-                )}
-
-                {/* Brand Logo & Home Navigation Trigger */}
+            <div className="max-w-[1520px] w-full mx-auto flex items-center justify-between gap-2.5 sm:gap-4 relative">
+                {/* Brand Logo */}
                 <button
                     type="button"
-                    onClick={handleLogoPress}
-                    className={`inline-flex items-center gap-2 sm:gap-3 group p-1 -ml-1 rounded-xl transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] cursor-pointer focus:outline-none focus:ring-2 focus:ring-theme-breakdown/30 min-h-[44px] min-w-[44px] flex-shrink-0 ${
-                        isMobileExpanded ? 'hidden sm:inline-flex' : 'inline-flex'
-                    }`}
+                    onClick={onLogoClick}
+                    className="inline-flex items-center gap-2.5 group p-1 -ml-1 rounded-xl transition-all duration-200 hover:bg-slate-50 active:scale-[0.98] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-theme-breakdown/30 min-h-[44px] min-w-[44px] flex-shrink-0"
                     aria-label="Reach International — Return to Daily Meeting Report"
                 >
-                    <img 
-                        src="/logo.png" 
-                        alt="Reach International — Reaching All Heights" 
-                        className="h-9 sm:h-10 w-auto max-w-[160px] sm:max-w-[220px] object-contain transition-transform duration-200 group-hover:opacity-95"
+                    <img
+                        src="/logo.png"
+                        alt="Reach International — Reaching All Heights"
+                        className="h-8 sm:h-9 w-auto max-w-[140px] sm:max-w-[190px] object-contain transition-opacity duration-200 group-hover:opacity-90"
                         loading="eager"
                         decoding="async"
                     />
                 </button>
 
-                {/* Search Input Container */}
-                {onSearchChange && (
-                    <div
-                        className={`transition-all duration-200 ${
-                            isMobileExpanded 
-                                ? 'w-full flex-1' 
-                                : 'flex-1 max-w-[210px] min-[380px]:max-w-[240px] sm:flex-none sm:ml-auto sm:w-80'
-                        }`}
+                {/* Primary Sections Toggle Switch (Reports | Calendar) */}
+                {onSelectTab && (
+                    <nav
+                        role="tablist"
+                        aria-label="Primary sections toggle"
+                        className="inline-flex items-center bg-slate-200/75 p-1 rounded-full border border-slate-200/90 shadow-inner flex-shrink-0"
                     >
-                        <div className="relative flex items-center w-full group">
-                            <Search className="absolute left-3 text-slate-400 pointer-events-none w-4 h-4 flex-shrink-0 transition-transform duration-300 group-focus-within:scale-110 group-focus-within:text-theme-breakdown" />
-                            <input 
-                                ref={inputRef}
-                                type="text" 
-                                className="w-full h-10 pl-9 sm:pl-9.5 pr-8 text-xs sm:text-[13px] bg-slate-50 border border-border-light rounded-xl focus:bg-white focus:border-theme-breakdown focus:ring-2 focus:ring-blue-100 outline-none transition-all text-slate-900 placeholder:text-slate-400 font-medium shadow-2xs"
-                                placeholder={
-                                    isMobile && !isMobileExpanded 
-                                        ? "Search meetings..." 
-                                        : "Search (02-09-2026, 2 Sept, Sanand)..."
-                                }
-                                value={searchQuery}
-                                onFocus={() => {
-                                    if (window.innerWidth < 640) {
-                                        setIsMobileExpanded(true);
-                                    }
-                                }}
-                                onChange={(e) => onSearchChange(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                        onSearchChange('');
-                                        setIsMobileExpanded(false);
-                                        if (inputRef.current) inputRef.current.blur();
-                                    }
-                                }}
-                                aria-label="Search meetings across archive"
-                            />
-                            {searchQuery && (
-                                <button 
-                                    type="button"
-                                    className="absolute right-2 w-6 h-6 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200 text-xs font-bold transition-all active:scale-90 cursor-pointer group" 
-                                    onClick={() => {
-                                        onSearchChange('');
-                                        if (inputRef.current) inputRef.current.focus();
-                                    }}
-                                    title="Clear search"
-                                    aria-label="Clear search query"
-                                >
-                                    <X className="w-3.5 h-3.5 transition-transform duration-200 hover:rotate-90 hover:scale-110" />
-                                </button>
-                            )}
-                        </div>
-                    </div>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={!isCalendar}
+                            onClick={() => onSelectTab('meetings')}
+                            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer min-h-[34px] active:scale-95 ${
+                                !isCalendar
+                                    ? 'bg-white text-slate-900 shadow-pill'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <LayoutGrid className="w-3.5 h-3.5" />
+                            <span>Reports</span>
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={isCalendar}
+                            onClick={() => onSelectTab('calendar')}
+                            className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer min-h-[34px] active:scale-95 ${
+                                isCalendar
+                                    ? 'bg-white text-slate-900 shadow-pill'
+                                    : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <CalendarDays className="w-3.5 h-3.5" />
+                            <span>Calendar</span>
+                        </button>
+                    </nav>
                 )}
             </div>
         </header>

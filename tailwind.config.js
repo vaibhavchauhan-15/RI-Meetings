@@ -38,6 +38,7 @@ export default {
   theme: {
     extend: {
       colors: {
+        'canvas-bg': '#f4f6f9',
         'ribbon-1': '#0f2537', // Dark Navy
         'ribbon-2': '#f59e0b', // Amber Orange
         'ribbon-3': '#0b84a5', // Steel Teal
@@ -63,6 +64,12 @@ export default {
         poppins: ['Poppins', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
       },
       boxShadow: {
+        '2xs': '0 1px 2px 0 rgba(15, 23, 42, 0.03)',
+        xs: '0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03)',
+        bento: '0 4px 20px -4px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.03)',
+        'bento-hover': '0 12px 28px -6px rgba(15, 23, 42, 0.08), 0 4px 10px -2px rgba(15, 23, 42, 0.04)',
+        pill: '0 2px 6px -1px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04)',
+        popover: '0 20px 40px -10px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.05)',
         card: '0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -2px rgba(15, 23, 42, 0.04)',
         'card-hover': '0 20px 35px -10px rgba(15, 23, 42, 0.15)',
         modal: '0 30px 60px -12px rgba(15, 23, 42, 0.35)',
@@ -78,6 +85,14 @@ export default {
         slideInLeft: {
           '0%': { opacity: '0', transform: 'translate3d(-35px, 0, 0) scale(0.985)' },
           '100%': { opacity: '1', transform: 'translate3d(0, 0, 0) scale(1)' },
+        },
+        slideIn: {
+          '0%': { opacity: '0', transform: 'translate3d(16px, 0, 0) scale(0.97)' },
+          '100%': { opacity: '1', transform: 'translate3d(0, 0, 0) scale(1)' },
+        },
+        popIn: {
+          '0%': { opacity: '0', transform: 'scale(0.96) translateY(-4px)' },
+          '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
         },
         pulseNode: {
           '0%': { transform: 'translateY(-2px)' },
@@ -95,9 +110,11 @@ export default {
       animation: {
         'slide-in-right': 'slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
         'slide-in-left': 'slideInLeft 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+        'slide-in': 'slideIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+        'pop-in': 'popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards',
         'pulse-node': 'pulseNode 1.5s infinite alternate',
         'move-arrow-vertical': 'moveArrowVertical 1.8s infinite ease-in-out',
-        'fade-in': 'fadeIn 0.4s ease-out',
+        'fade-in': 'fadeIn 0.3s ease-out',
       },
     },
   },

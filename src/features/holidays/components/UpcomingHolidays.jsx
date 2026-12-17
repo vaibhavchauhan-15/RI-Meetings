@@ -1,40 +1,34 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import { CalendarX, ChevronRight, Building2 } from 'lucide-react';
-import { 
-    MONTH_SHORT_NAMES, 
+import {
+    MONTH_SHORT_NAMES,
     RELIGION_FILTER_TABS,
-    getRelativeHolidayStatus 
+    getRelativeHolidayStatus
 } from '../utils/holidayDateUtils.js';
-import { 
-    COMPANY_HOLIDAYS_2026, 
-    ALL_INDIAN_CALENDAR_EVENTS_2026 
+import {
+    COMPANY_HOLIDAYS_2026,
+    ALL_INDIAN_CALENDAR_EVENTS_2026
 } from '../data/companyHolidays2026.js';
 import { CategoryTabIcon, HolidayEventIcon } from './HolidayIcon.jsx';
 
 /**
- * UpcomingHolidays Component
- * Clean, compact upcoming events and festival list:
- * - Fixes clipped category labels with non-wrapping horizontally scrollable chip row
- * - Replaces horizontal text overflow with smooth touch-friendly chip strip
- * - Compact event cards with consistent date badge, title, and category
- * - Compact segmented control (Upcoming vs View all)
- * - Eliminates nested scrolling traps to preserve smooth main-page scrolling
+ * UpcomingHolidays Component — Phase 2 Clean Calendar Polish
+ * - Single-row horizontally scrollable category chips with smooth auto-centering
+ * - Clean past-vs-upcoming status labels (Today / Upcoming / Holiday / Sunday Off / 2026)
+ * - Balanced list height matching the left Calendar card without vertical overflow clutter
  */
-export default function UpcomingHolidays({ 
+export default function UpcomingHolidays({
     selectedDate,
-    onSelectDate 
+    onSelectDate
 }) {
-    const [activeFilter, setActiveFilter] = useState('company'); // 'company' | 'all' | 'Hindu' | 'Islamic' | 'Sikh' | 'Christian' | 'Jain' | 'National'
+    const [activeFilter, setActiveFilter] = useState('company');
     const [showAllDates, setShowAllDates] = useState(false);
-    const categoryScrollRef = useRef(null);
 
-    // Current system ISO date
     const todayISO = useMemo(() => {
         const today = new Date();
         return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     }, []);
 
-    // Filter events by selected category
     const filteredMasterList = useMemo(() => {
         if (activeFilter === 'company') {
             return COMPANY_HOLIDAYS_2026;
@@ -47,42 +41,38 @@ export default function UpcomingHolidays({
         );
     }, [activeFilter]);
 
-    // Split into upcoming vs all
     const upcomingList = useMemo(() => {
         return filteredMasterList.filter(ev => ev.date >= todayISO);
     }, [filteredMasterList, todayISO]);
 
-    // Displayed events: upcoming mode shows top 5 items in natural flow (no scroll trapping)
     const displayedList = useMemo(() => {
         if (showAllDates) {
             return filteredMasterList;
         }
-        return upcomingList.length > 0 ? upcomingList.slice(0, 5) : filteredMasterList.slice(0, 5);
+        return upcomingList.length > 0 ? upcomingList.slice(0, 4) : filteredMasterList.slice(0, 4);
     }, [showAllDates, filteredMasterList, upcomingList]);
 
-    // Section title
     const sectionTitle = useMemo(() => {
         if (activeFilter === 'company') return 'Company Holidays';
-        if (activeFilter === 'all') return 'Upcoming events';
+        if (activeFilter === 'all') return 'Upcoming Events';
         return `${activeFilter} Events`;
     }, [activeFilter]);
 
     return (
-        <div className="flex flex-col gap-1.5 pt-1.5 border-t border-border-light select-none">
-            {/* Header: Title and Compact Segmented Control */}
-            <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-black text-slate-900 tracking-tight truncate">
+        <div className="flex flex-col gap-3 select-none">
+            {/* Header: Title + Segmented Pill Toggle */}
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate">
                     {sectionTitle}
-                </span>
+                </h3>
 
-                {/* Compact Segmented Control (Upcoming vs View all) */}
-                <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[10px] font-bold flex-shrink-0">
+                <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-full border border-slate-200/80 text-[11px] font-semibold flex-shrink-0">
                     <button
                         type="button"
                         onClick={() => setShowAllDates(false)}
-                        className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
-                            !showAllDates 
-                                ? 'bg-white text-slate-900 shadow-2xs font-extrabold' 
+                        className={`px-2.5 py-1 rounded-full transition-colors duration-150 cursor-pointer ${
+                            !showAllDates
+                                ? 'bg-white text-slate-900 shadow-pill font-bold'
                                 : 'text-slate-500 hover:text-slate-800'
                         }`}
                         title="Show upcoming events"
@@ -92,9 +82,9 @@ export default function UpcomingHolidays({
                     <button
                         type="button"
                         onClick={() => setShowAllDates(true)}
-                        className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
-                            showAllDates 
-                                ? 'bg-white text-slate-900 shadow-2xs font-extrabold' 
+                        className={`px-2.5 py-1 rounded-full transition-colors duration-150 cursor-pointer ${
+                            showAllDates
+                                ? 'bg-white text-slate-900 shadow-pill font-bold'
                                 : 'text-slate-500 hover:text-slate-800'
                         }`}
                         title={`View all ${filteredMasterList.length} events`}
@@ -104,10 +94,9 @@ export default function UpcomingHolidays({
                 </div>
             </div>
 
-            {/* Category Filter: Horizontally scrollable chip row with zero clipping */}
-            <div 
-                ref={categoryScrollRef}
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth py-1 -mx-0.5 px-0.5 touch-pan-x min-w-0"
+            {/* Category Filter Chips — Single-row horizontal scroll with smooth centering */}
+            <div
+                className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x py-0.5 min-w-0"
                 role="tablist"
                 aria-label="Filter events by category"
             >
@@ -119,31 +108,36 @@ export default function UpcomingHolidays({
                             type="button"
                             role="tab"
                             aria-selected={isActive}
-                            onClick={() => {
+                            onClick={(e) => {
                                 setActiveFilter(tab.id);
                                 setShowAllDates(false);
+                                e.currentTarget.scrollIntoView({
+                                    behavior: 'smooth',
+                                    inline: 'center',
+                                    block: 'nearest'
+                                });
                             }}
-                            className={`flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap min-w-max transition-all duration-150 cursor-pointer border ${
+                            className={`flex-shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer border ${
                                 isActive
                                     ? tab.id === 'company'
                                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                                         : 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                                    : 'bg-white text-slate-600 hover:text-slate-900 border-slate-200 hover:bg-slate-50'
+                                    : 'bg-white text-slate-600 hover:text-slate-900 border-slate-200/90 hover:bg-slate-50'
                             }`}
                         >
-                            <CategoryTabIcon 
-                                tabId={tab.id} 
+                            <CategoryTabIcon
+                                tabId={tab.id}
                                 className={`w-3 h-3 flex-shrink-0 ${
-                                    isActive 
-                                        ? 'text-white' 
-                                        : tab.id === 'company' 
-                                            ? 'text-emerald-600' 
-                                            : tab.id === 'Islamic' 
+                                    isActive
+                                        ? 'text-white'
+                                        : tab.id === 'company'
+                                            ? 'text-emerald-600'
+                                            : tab.id === 'Islamic'
                                                 ? 'text-emerald-600'
                                                 : tab.id === 'Hindu' || tab.id === 'Sikh'
                                                     ? 'text-amber-500'
                                                     : 'text-slate-500'
-                                }`} 
+                                }`}
                             />
                             <span>{tab.label}</span>
                         </button>
@@ -151,31 +145,44 @@ export default function UpcomingHolidays({
                 })}
             </div>
 
-            {/* Event List (No nested scroll trapping in normal view) */}
+            {/* Event Cards List */}
             {displayedList.length === 0 ? (
-                <div className="p-3 text-center bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-center gap-2">
-                    <CalendarX className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                    <p className="text-[11px] text-slate-500 font-medium">
-                        No upcoming events found for this category.
+                <div className="p-4 text-center bg-slate-50/80 rounded-2xl border border-slate-200/80 flex items-center justify-center gap-2">
+                    <CalendarX className="w-4 h-4 text-slate-400 flex-shrink-0" />
+                    <p className="text-xs text-slate-500 font-medium">
+                        No events found for this category.
                     </p>
                 </div>
             ) : (
-                <div className={`flex flex-col gap-1.5 ${showAllDates ? 'max-h-[320px] overflow-y-auto pr-0.5 custom-scrollbar' : ''}`}>
-                    {displayedList.map((item) => {
+                <div
+                    className={`flex flex-col gap-2 ${
+                        showAllDates
+                            ? 'max-h-[300px] sm:max-h-[340px] overflow-y-auto sm:pr-1 custom-scrollbar'
+                            : ''
+                    }`}
+                >
+                    {displayedList.map((item, idx) => {
                         const isSelected = selectedDate === item.date;
                         const status = getRelativeHolidayStatus(item.date, todayISO);
                         const monthShort = MONTH_SHORT_NAMES[item.month - 1];
                         const dayPadded = String(item.day).padStart(2, '0');
                         const isCompany = item.isCompanyHoliday;
+                        const isFeatured = idx === 0 && !showAllDates && (status === 'Today' || status === 'Upcoming');
 
-                        // Status label text
-                        let statusText = 'Upcoming';
-                        if (isCompany) {
-                            statusText = 'Company Holiday';
+                        let statusText = '2026';
+                        let dotColor = 'bg-slate-400';
+                        if (status === 'Today') {
+                            statusText = 'Today';
+                            dotColor = 'bg-blue-500';
+                        } else if (status === 'Upcoming') {
+                            statusText = 'Upcoming';
+                            dotColor = isCompany ? 'bg-emerald-500' : 'bg-amber-500';
+                        } else if (isCompany) {
+                            statusText = 'Holiday';
+                            dotColor = 'bg-emerald-500';
                         } else if (item.dayOfWeek === 'Sunday') {
                             statusText = 'Sunday Off';
-                        } else if (status === 'Today') {
-                            statusText = 'Today';
+                            dotColor = 'bg-rose-500';
                         }
 
                         return (
@@ -183,58 +190,62 @@ export default function UpcomingHolidays({
                                 key={item.id}
                                 type="button"
                                 onClick={() => onSelectDate(item.date)}
-                                className={`group w-full flex items-center justify-between gap-2.5 p-2 rounded-xl text-left transition-all duration-150 cursor-pointer border ${
+                                className={`group w-full flex items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-2xl text-left transition-all duration-150 cursor-pointer border ${
                                     isSelected
-                                        ? 'bg-blue-50/90 border-blue-400 ring-1 ring-blue-400 shadow-2xs'
-                                        : 'bg-white hover:bg-slate-50 border-slate-200/90 hover:border-slate-300'
+                                        ? 'bg-blue-50/75 border-[#0066cc] ring-1 ring-[#0066cc]/30 shadow-2xs'
+                                        : isFeatured
+                                            ? isCompany
+                                                ? 'bg-emerald-50/70 hover:bg-emerald-50 border-emerald-200/90 shadow-2xs'
+                                                : 'bg-amber-50/75 hover:bg-amber-50 border-amber-200/90 shadow-2xs'
+                                            : 'bg-white hover:bg-slate-50/80 border-slate-200/80 hover:border-slate-300 shadow-2xs'
                                 }`}
                                 title={`Select ${item.name} (${item.date})`}
                             >
-                                {/* Left: Consistent Date Badge */}
-                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                    <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex flex-col items-center justify-center flex-shrink-0 text-center shadow-2xs ${
-                                        isCompany 
-                                            ? 'bg-emerald-600 text-white font-black' 
-                                            : 'bg-slate-900 text-white font-bold'
-                                    }`}>
-                                        <span className="text-xs sm:text-sm leading-none font-black">{dayPadded}</span>
-                                        <span className="text-[8px] uppercase leading-none font-extrabold tracking-tight mt-0.5 text-slate-300">
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <div
+                                        className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center flex-shrink-0 text-center border tabular-nums ${
+                                            isSelected
+                                                ? 'bg-[#0066cc] text-white border-[#0066cc]'
+                                                : isCompany
+                                                    ? 'bg-emerald-100/90 text-emerald-900 border-emerald-200/80'
+                                                    : 'bg-slate-100 text-slate-800 border-slate-200/80'
+                                        }`}
+                                    >
+                                        <span className="text-[13px] leading-none font-bold">{dayPadded}</span>
+                                        <span
+                                            className={`text-[9px] uppercase leading-none font-bold mt-0.5 ${
+                                                isSelected ? 'text-blue-100' : isCompany ? 'text-emerald-700' : 'text-slate-500'
+                                            }`}
+                                        >
                                             {monthShort}
                                         </span>
                                     </div>
 
-                                    {/* Middle: Title & Category / Status */}
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-1.5">
+                                        <div className="flex items-center gap-1.5 min-w-0">
                                             {isCompany ? (
                                                 <Building2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
                                             ) : (
                                                 <HolidayEventIcon item={item} className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
                                             )}
-                                            <h4 className="text-xs font-black text-slate-900 truncate" title={item.name}>
+                                            <h4 className="text-xs sm:text-[13px] font-bold text-slate-900 truncate" title={item.name}>
                                                 {item.name}
                                             </h4>
                                         </div>
-                                        <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium truncate mt-0.5">
-                                            <span>{item.religion || item.category}</span>
-                                            <span>·</span>
-                                            <span className={
-                                                isCompany 
-                                                    ? 'text-emerald-700 font-bold' 
-                                                    : item.dayOfWeek === 'Sunday' 
-                                                        ? 'text-red-600 font-bold' 
-                                                        : status === 'Today' 
-                                                            ? 'text-blue-600 font-bold' 
-                                                            : 'text-slate-500 font-semibold'
-                                            }>
-                                                {statusText}
+
+                                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                                            <span className="text-[10px] font-medium text-slate-500 truncate max-w-[160px]">
+                                                {item.subLabel || item.dayOfWeek || item.religion || item.category}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200/80 text-[10px] font-semibold text-slate-700 flex-shrink-0">
+                                                <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                                                <span>{statusText}</span>
                                             </span>
                                         </div>
                                     </div>
                                 </div>
 
-                                {/* Right: Subtle Chevron Indicator */}
-                                <ChevronRight className="w-4 h-4 text-slate-400 flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 flex-shrink-0 group-hover:translate-x-0.5 transition-transform" />
                             </button>
                         );
                     })}

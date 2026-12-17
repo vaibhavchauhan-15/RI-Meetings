@@ -2,62 +2,76 @@ import React, { useState, useCallback } from 'react';
 import { Agentation } from "agentation";
 import Navbar from "./components/layout/Navbar";
 import MeetingSummariesPage from "./features/meeting-reports/components/MeetingSummariesPage";
-import { 
-    ToastProvider, 
-    OfflineBanner, 
-    SlowNetworkBanner, 
+import {
+    ToastProvider,
+    OfflineBanner,
+    SlowNetworkBanner,
     SessionExpiredModal,
-    ErrorBoundary 
+    ErrorBoundary
 } from "./components/feedback";
 
 function App() {
-  const [resetTrigger, setResetTrigger] = useState(0);
-  const [searchQuery, setSearchQuery] = useState('');
+    const [resetTrigger, setResetTrigger] = useState(0);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeDashboardTab, setActiveDashboardTab] = useState('meetings'); // 'meetings' | 'calendar'
 
-  const handleLogoClick = useCallback(() => {
-    if (typeof window !== 'undefined') {
-      if (window.location.search) {
-        window.history.pushState({}, '', window.location.pathname);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }
-    }
-    setSearchQuery('');
-    setResetTrigger(prev => prev + 1);
-  }, []);
+    const handleLogoClick = useCallback(() => {
+        if (typeof window !== 'undefined') {
+            if (window.location.search) {
+                window.history.pushState({}, '', window.location.pathname);
+                window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+        }
+        setSearchQuery('');
+        setActiveDashboardTab('meetings');
+        setResetTrigger(prev => prev + 1);
+    }, []);
 
-  return (
-    <ToastProvider>
-      <div className="flex flex-col h-full w-full bg-white overflow-hidden relative">
-        {/* State 4: Global Offline Banner (persistent top alert when disconnected) */}
-        <OfflineBanner />
+    const handleSelectTab = useCallback((tab) => {
+        setActiveDashboardTab(tab);
+        if (tab === 'meetings' && typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('tab')) {
+                url.searchParams.delete('tab');
+                window.history.replaceState({}, '', url.pathname + (url.search || ''));
+            }
+        }
+    }, []);
 
-        <Navbar 
-          onLogoClick={handleLogoClick} 
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-        />
-        
-        <main className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
-          <ErrorBoundary title="Operational Dashboard Encountered an Error">
-            <MeetingSummariesPage 
-              resetTrigger={resetTrigger} 
-              searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
-            />
-          </ErrorBoundary>
-        </main>
+    return (
+        <ToastProvider>
+            <div className="flex flex-col h-full w-full bg-canvas-bg overflow-hidden relative">
+                {/* State 4: Global Offline Banner */}
+                <OfflineBanner />
 
-        {/* State 5: Slow Network Floating Banner */}
-        <SlowNetworkBanner />
+                <Navbar
+                    onLogoClick={handleLogoClick}
+                    activeDashboardTab={activeDashboardTab}
+                    onSelectTab={handleSelectTab}
+                />
 
-        {/* State 8: Session Expired Modal (HTTP 401) */}
-        <SessionExpiredModal />
+                <main className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
+                    <ErrorBoundary title="Operational Dashboard Encountered an Error">
+                        <MeetingSummariesPage
+                            resetTrigger={resetTrigger}
+                            searchQuery={searchQuery}
+                            setSearchQuery={setSearchQuery}
+                            activeDashboardTab={activeDashboardTab}
+                            setActiveDashboardTab={handleSelectTab}
+                        />
+                    </ErrorBoundary>
+                </main>
 
-        {process.env.NODE_ENV === "development" && <Agentation />}
-      </div>
-    </ToastProvider>
-  );
+                {/* State 5: Slow Network Floating Banner */}
+                <SlowNetworkBanner />
+
+                {/* State 8: Session Expired Modal (HTTP 401) */}
+                <SessionExpiredModal />
+
+                {process.env.NODE_ENV === "development" && <Agentation />}
+            </div>
+        </ToastProvider>
+    );
 }
 
 export default App;
-

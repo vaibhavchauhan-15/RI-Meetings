@@ -8,39 +8,54 @@ import { ShieldAlert, Pin } from 'lucide-react';
 export function DirectivesSection({ directives = [] }) {
     if (!directives || directives.length === 0) return null;
 
+    const isMulti = directives.length > 1;
+    const isOddCount = isMulti && directives.length % 2 === 1;
+
     return (
-        <section className="flex flex-col gap-3" aria-labelledby="section-directives-title">
-            <div className="flex items-center justify-between pb-1">
-                <div className="flex items-center gap-2">
-                    <ShieldAlert className="w-4 h-4 text-theme-directive flex-shrink-0 transition-transform duration-300 hover:scale-110" />
-                    <h3 id="section-directives-title" className="text-xs sm:text-sm font-bold text-slate-900 tracking-wide uppercase">
-                        3. Policy & Process Directives
+        <section className="flex flex-col gap-3.5" aria-labelledby="section-directives-title">
+            <div className="flex items-center justify-between gap-2 pb-1">
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-xl bg-amber-50 border border-amber-200/80 flex items-center justify-center flex-shrink-0">
+                        <ShieldAlert className="w-3.5 h-3.5 text-theme-directive" />
+                    </span>
+                    <h3 id="section-directives-title" className="text-xs sm:text-sm font-bold text-slate-900 tracking-wide uppercase truncate">
+                        3. Policy &amp; Process Directives
                     </h3>
                 </div>
-                <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-md">
+                <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-full whitespace-nowrap flex-shrink-0 tabular-nums">
                     {directives.length} {directives.length === 1 ? 'Directive' : 'Directives'}
                 </span>
             </div>
 
-            <div className="flex flex-col gap-2.5">
-                {directives.map((dir, idx) => (
-                    <div 
-                        key={idx}
-                        className="p-3.5 sm:p-4 rounded-xl bg-amber-50/60 border border-amber-200/70 border-l-[4px] border-l-theme-directive shadow-2xs flex flex-col gap-2 group min-w-0 break-words"
-                    >
-                        <h4 className="text-xs sm:text-[13px] font-bold text-amber-950 flex items-center gap-1.5 min-w-0">
-                            <Pin className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 transition-transform duration-200 group-hover:rotate-12" />
-                            <span className="break-words">{dir.title}</span>
-                        </h4>
-                        {dir.points && dir.points.length > 0 && (
-                            <ul className="flex flex-col gap-1.5 pl-4 sm:pl-5 list-disc text-xs sm:text-[12.5px] text-slate-800 leading-relaxed min-w-0 break-words">
-                                {dir.points.map((pt, pIdx) => (
-                                    <li key={pIdx} className="break-words">{pt}</li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
-                ))}
+            <div className={`grid grid-cols-1 ${isMulti ? 'xl:grid-cols-2' : ''} gap-3 sm:gap-3.5`}>
+                {directives.map((dir, idx) => {
+                    const spanFull = isOddCount && idx === directives.length - 1;
+                    return (
+                        <div
+                            key={idx}
+                            className={`p-4 rounded-2xl bg-amber-50/65 border border-amber-200/75 border-l-[4px] border-l-theme-directive shadow-2xs flex flex-col gap-2.5 group min-w-0 break-words ${
+                                spanFull ? 'xl:col-span-2' : ''
+                            }`}
+                        >
+                            <h4 className="text-xs sm:text-[13px] font-bold text-amber-950 flex items-center gap-2 min-w-0">
+                                <span className="w-6 h-6 rounded-lg bg-amber-100/90 text-amber-700 flex items-center justify-center flex-shrink-0">
+                                    <Pin className="w-3.5 h-3.5 transition-transform duration-200 group-hover:rotate-12" />
+                                </span>
+                                <span className="break-words">{dir.title}</span>
+                            </h4>
+                            {dir.points && dir.points.length > 0 && (
+                                <ul className="flex flex-col gap-2 pl-1 text-xs sm:text-[12.5px] text-slate-800 leading-relaxed min-w-0 break-words">
+                                    {dir.points.map((pt, pIdx) => (
+                                        <li key={pIdx} className="flex items-start gap-2.5 break-words">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mt-2 flex-shrink-0" />
+                                            <span className="min-w-0 break-words">{pt}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    );
+                })}
             </div>
         </section>
     );
