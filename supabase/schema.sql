@@ -199,6 +199,9 @@ CREATE INDEX IF NOT EXISTS idx_ingestion_runs_status
     ON public.meeting_ingestion_runs (status);
 CREATE INDEX IF NOT EXISTS idx_ingestion_runs_meeting_date
     ON public.meeting_ingestion_runs (meeting_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ingestion_runs_one_active_per_transcript
+    ON public.meeting_ingestion_runs (fireflies_transcript_id)
+    WHERE status IN ('queued', 'fetching_transcript', 'awaiting_summary', 'analyzing', 'validating');
 
 DROP TRIGGER IF EXISTS set_meeting_ingestion_runs_updated_at ON public.meeting_ingestion_runs;
 CREATE TRIGGER set_meeting_ingestion_runs_updated_at

@@ -1,10 +1,42 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { runFirefliesAutomationPipeline } from "./pipeline.ts";
+import {
+  computeTranscriptContentHash,
+  fetchFirefliesTranscript,
+  hasSummaryContent,
+  type FirefliesTranscript
+} from "./fireflies.ts";
+import { runFirefliesAutomationPipeline, type SupabaseLikeClient } from "./pipeline.ts";
 
 declare const EdgeRuntime:
   | { waitUntil: (promise: Promise<unknown>) => void }
   | undefined;
+
+const STALE_RUN_TIMEOUT_MS = 3 * 60 * 1000;
+const ACTIVE_STATUSES = new Set([
+  "queued",
+  "fetching_transcript",
+  "awaiting_summary",
+  "analyzing",
+  "validating"
+]);
+
+// Track in-flight runs in this isolate so beforeunload can mark orphaned runs failed cleanly
+const inFlightRuns = new Map<string, { supabase: SupabaseLikeClient; runId: string }>();
+
+globalThis.addEventListener("beforeunload", () => {
+  for (const { supabase, runId } of inFlightRuns.values()) {
+    console.warn(`[fireflies-webhook] Isolate unloading before run ${runId} finished; marking failed.`);
+    void supabase
+      .from("meeting_ingestion_runs")
+      .update({
+        status: "failed",
+        error_message: "Edge worker terminated before pipeline completion (wall-clock or resource limit).",
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", runId);
+  }
+});
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -76,7 +108,7 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
     const firefliesApiKey = Deno.env.get("FIREFLIES_API_KEY") || "";
-    const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
+    const groqApiKey = Deno.env.get("GROQ_API_KEY") || "";
     const webhookSecret = Deno.env.get("FIREFLIES_WEBHOOK_SECRET") || "";
     const allowV1QuerySecret = Deno.env.get("SYNC_WEBHOOK_SECRET") || "";
 
@@ -101,11 +133,11 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (!supabaseUrl || !supabaseServiceKey || !firefliesApiKey || !geminiApiKey) {
+    if (!supabaseUrl || !supabaseServiceKey || !firefliesApiKey || !groqApiKey) {
       return jsonResponse(
         {
           error:
-            "Server misconfigured: missing SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, FIREFLIES_API_KEY, or GEMINI_API_KEY."
+            "Server misconfigured: missing SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, FIREFLIES_API_KEY, or GROQ_API_KEY."
         },
         500
       );
@@ -121,25 +153,28 @@ Deno.serve(async (req: Request) => {
 
     const event = String(payload.event || payload.eventType || "unknown").trim();
     const transcriptId = String(payload.meeting_id || payload.meetingId || "").trim();
+    const reprocessedAtRaw = payload.reprocessed_at ?? payload.reprocessedAt ?? null;
+    const reprocessedAt = reprocessedAtRaw !== null && reprocessedAtRaw !== undefined && String(reprocessedAtRaw).trim() !== ""
+      ? String(reprocessedAtRaw).trim()
+      : null;
 
     if (!transcriptId) {
       return jsonResponse({ error: "Missing meeting_id / meetingId in Fireflies payload." }, 400);
     }
 
-    // Ignore non-transcript lifecycle events cleanly
-    const supportedEvents = new Set([
-      "meeting.summarized",
-      "meeting.transcribed",
-      "Transcription completed",
-      "manual_sync"
-    ]);
-    if (!supportedEvents.has(event)) {
+    // Accept summarized events, manual sync, or reprocessed transcript update events
+    const isTranscriptionEvent =
+      event === "meeting.transcribed" || event === "Transcription completed";
+    const supportedEvents = new Set(["meeting.summarized", "manual_sync"]);
+    if (!supportedEvents.has(event) && !(isTranscriptionEvent && reprocessedAt)) {
       return jsonResponse({
         accepted: false,
         ignored: true,
         event,
         transcriptId,
-        reason: `Event "${event}" does not require ingestion.`
+        reason: isTranscriptionEvent
+          ? "Ignored initial transcription-only event; pipeline waits for meeting.summarized so summary, notes, and transcript are analyzed together."
+          : `Event "${event}" does not require ingestion.`
       });
     }
 
@@ -147,38 +182,43 @@ Deno.serve(async (req: Request) => {
       auth: { persistSession: false }
     });
 
-    // 4. Dual-Event Coordination & Idempotency Guard
-    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    // 4. Stale Run Recovery & Update-Aware Idempotency Guard
+    const staleCutoffIso = new Date(Date.now() - STALE_RUN_TIMEOUT_MS).toISOString();
     const { data: existingRuns } = await supabase
       .from("meeting_ingestion_runs")
-      .select("id, status, webhook_event, transcript_meta, created_at")
+      .select("id, status, webhook_event, transcript_meta, created_at, updated_at")
       .eq("fireflies_transcript_id", transcriptId)
       .order("created_at", { ascending: false })
-      .limit(5);
+      .limit(10);
 
     const runs = existingRuns || [];
     const force = Boolean(payload.force);
 
-    // Check active in-flight runs (never drop meeting.summarized if an earlier run lacked summaryReady)
-    const activeRun = runs.find(
-      (r: { status: string; webhook_event: string; transcript_meta?: { summaryReady?: boolean }; created_at: string }) => {
-        if (r.created_at < fiveMinutesAgo) return false;
-        if (r.status === "awaiting_summary") {
-          return event !== "meeting.summarized";
-        }
-        if (["queued", "fetching_transcript", "analyzing", "validating"].includes(r.status)) {
-          if (
-            event === "meeting.summarized" &&
-            r.webhook_event !== "meeting.summarized" &&
-            !r.transcript_meta?.summaryReady
-          ) {
-            return false;
-          }
-          return true;
-        }
-        return false;
-      }
+    // Recover any stale active runs (e.g. previous isolate hit 150s wall-clock limit) before locking
+    const staleRunIds = runs
+      .filter((r: { status: string; updated_at?: string; created_at: string }) => {
+        if (!ACTIVE_STATUSES.has(r.status)) return false;
+        const lastActivity = r.updated_at || r.created_at;
+        return lastActivity < staleCutoffIso;
+      })
+      .map((r: { id: string }) => r.id);
+
+    if (staleRunIds.length > 0) {
+      await supabase
+        .from("meeting_ingestion_runs")
+        .update({
+          status: "failed",
+          error_message: "Stale run timed out after 3 minutes without completion.",
+          updated_at: new Date().toISOString()
+        })
+        .in("id", staleRunIds);
+    }
+
+    const staleSet = new Set(staleRunIds);
+    const activeRuns = runs.filter(
+      (r: { id: string; status: string }) => !staleSet.has(r.id) && ACTIVE_STATUSES.has(r.status)
     );
+    const activeRun = activeRuns[0];
 
     if (activeRun && !force) {
       return jsonResponse({
@@ -190,44 +230,81 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // If meeting.summarized arrives, mark any waiting meeting.transcribed run as skipped so only 1 AI run executes
-    if (event === "meeting.summarized") {
-      const waitingIds = runs
-        .filter((r: { status: string; webhook_event: string }) =>
-          r.webhook_event !== "meeting.summarized" &&
-          ["queued", "fetching_transcript", "awaiting_summary"].includes(r.status)
-        )
-        .map((r: { id: string }) => r.id);
-
-      if (waitingIds.length > 0) {
-        await supabase
-          .from("meeting_ingestion_runs")
-          .update({
-            status: "skipped",
-            validation_report: {
-              coordinatedSkip: true,
-              reason: "Superseded by incoming meeting.summarized webhook."
-            }
-          })
-          .in("id", waitingIds);
-      }
+    // If force=true while an active run exists, supersede it so the partial unique index stays valid
+    if (activeRuns.length > 0 && force) {
+      await supabase
+        .from("meeting_ingestion_runs")
+        .update({
+          status: "skipped",
+          validation_report: {
+            forcedOverride: true,
+            reason: "Superseded by forced re-ingestion request."
+          },
+          updated_at: new Date().toISOString()
+        })
+        .in("id", activeRuns.map((r: { id: string }) => r.id));
     }
 
-    // Prevent redundant Gemini runs if the meeting was already ingested with full summary + transcript
-    const alreadyIngestedWithSummary = runs.find(
-      (r: { status: string; webhook_event: string; transcript_meta?: { summaryReady?: boolean } }) =>
+    // Handle updates to already-ingested Fireflies meetings (via reprocessed_at or content hash change)
+    let preloadedTranscript: FirefliesTranscript | undefined;
+    let isUpdateRun = false;
+
+    const alreadyIngested = runs.find(
+      (r: { status: string; webhook_event: string; transcript_meta?: { summaryReady?: boolean; reprocessedAt?: string; contentHash?: string } }) =>
         r.status === "ingested" &&
         (r.webhook_event === event || Boolean(r.transcript_meta?.summaryReady))
     );
 
-    if (alreadyIngestedWithSummary && !force) {
-      return jsonResponse({
-        accepted: true,
-        deduplicated: true,
-        runId: alreadyIngestedWithSummary.id,
-        transcriptId,
-        message: `Meeting was already ingested (${alreadyIngestedWithSummary.webhook_event}) with summary & transcript.`
-      });
+    if (alreadyIngested && !force) {
+      const prevReprocessedAt = alreadyIngested.transcript_meta?.reprocessedAt
+        ? String(alreadyIngested.transcript_meta.reprocessedAt)
+        : null;
+      const prevHash = alreadyIngested.transcript_meta?.contentHash || null;
+
+      if (reprocessedAt) {
+        if (prevReprocessedAt && prevReprocessedAt === reprocessedAt) {
+          return jsonResponse({
+            accepted: true,
+            deduplicated: true,
+            runId: alreadyIngested.id,
+            transcriptId,
+            message: `Fireflies update (reprocessed_at=${reprocessedAt}) was already ingested.`
+          });
+        }
+        isUpdateRun = true;
+      } else if (prevHash) {
+        // Check Fireflies content hash so even updates without reprocessed_at are synced automatically
+        const latestTranscript = await fetchFirefliesTranscript(transcriptId, firefliesApiKey);
+        if (isTranscriptionEvent && !hasSummaryContent(latestTranscript.summary)) {
+          return jsonResponse({
+            accepted: false,
+            ignored: true,
+            event,
+            transcriptId,
+            reason: "Summary not yet ready on Fireflies."
+          });
+        }
+        const latestHash = await computeTranscriptContentHash(latestTranscript);
+        if (latestHash === prevHash) {
+          return jsonResponse({
+            accepted: true,
+            deduplicated: true,
+            runId: alreadyIngested.id,
+            transcriptId,
+            message: "Meeting content is unchanged since last ingestion."
+          });
+        }
+        preloadedTranscript = latestTranscript;
+        isUpdateRun = true;
+      } else {
+        return jsonResponse({
+          accepted: true,
+          deduplicated: true,
+          runId: alreadyIngested.id,
+          transcriptId,
+          message: `Meeting was already ingested (${alreadyIngested.webhook_event}) with summary & transcript.`
+        });
+      }
     }
 
     // 5. Enqueue audit run and respond 202 Accepted immediately so Fireflies never times out
@@ -235,7 +312,7 @@ Deno.serve(async (req: Request) => {
       .from("meeting_ingestion_runs")
       .insert({
         fireflies_transcript_id: transcriptId,
-        webhook_event: event,
+        webhook_event: isUpdateRun ? `${event}:update` : event,
         status: "queued",
         attempt_count: runs.length + 1
       })
@@ -243,27 +320,48 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (insertErr) {
+      // Handle race condition against partial unique index idx_ingestion_runs_one_active_per_transcript
+      if (insertErr.code === "23505" && !force) {
+        return jsonResponse({
+          accepted: true,
+          deduplicated: true,
+          transcriptId,
+          message: "Concurrent ingestion run already active for this Fireflies meeting."
+        });
+      }
       throw new Error(`Failed to create ingestion run record: ${insertErr.message}`);
     }
 
     const runId = runRow.id as string;
-    const minConfidence = Number(Deno.env.get("GEMINI_MIN_CONFIDENCE") || "80");
-    const summaryWaitMs = Number(Deno.env.get("FIREFLIES_SUMMARY_WAIT_MS") || "35000");
+    const minConfidence = Number(Deno.env.get("GROQ_MIN_CONFIDENCE") || "80");
+    const extractorModel =
+      Deno.env.get("GROQ_MODEL") || Deno.env.get("GROQ_EXTRACTOR_MODEL") || "openai/gpt-oss-120b";
+    const validatorModel = Deno.env.get("GROQ_VALIDATOR_MODEL") || extractorModel;
+    const enableConditionalAudit = Deno.env.get("GROQ_CONDITIONAL_AUDIT") === "true";
+    const tpmLimit = Number(Deno.env.get("GROQ_TPM_LIMIT") || "8000");
+
+    inFlightRuns.set(runId, { supabase, runId });
 
     const backgroundJob = runFirefliesAutomationPipeline({
       transcriptId,
       webhookEvent: event,
       runId,
       supabase,
+      preloadedTranscript,
       config: {
         firefliesApiKey,
-        geminiApiKey,
-        extractorModel: Deno.env.get("GEMINI_EXTRACTOR_MODEL") || "gemini-3.5-flash",
-        validatorModel: Deno.env.get("GEMINI_VALIDATOR_MODEL") || "gemini-3.5-flash",
+        groqApiKey,
+        extractorModel,
+        validatorModel,
+        enableConditionalAudit,
         minConfidence: Number.isFinite(minConfidence) ? minConfidence : 80,
-        allowOverwriteSameDay: Boolean(payload.allowOverwriteSameDay),
-        summaryWaitMs: Number.isFinite(summaryWaitMs) ? summaryWaitMs : 35000
+        tpmLimit: Number.isFinite(tpmLimit) && tpmLimit > 0 ? tpmLimit : 8000,
+        wallClockBudgetMs: 132000,
+        allowOverwriteSameDay: Boolean(payload.allowOverwriteSameDay) || isUpdateRun,
+        reprocessedAt
       }
+    }).finally(() => {
+      inFlightRuns.delete(runId);
     });
 
     if (typeof EdgeRuntime !== "undefined" && typeof EdgeRuntime.waitUntil === "function") {
@@ -275,10 +373,13 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(
       {
         accepted: true,
+        isUpdate: isUpdateRun,
         runId,
         event,
         transcriptId,
-        message: "Fireflies meeting queued for Gemini analysis, validation, and Supabase ingestion."
+        message: isUpdateRun
+          ? "Fireflies meeting update queued for Groq analysis and Supabase sync."
+          : "Fireflies meeting queued for Groq analysis, validation, and Supabase ingestion."
       },
       202
     );

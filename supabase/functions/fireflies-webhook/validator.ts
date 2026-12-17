@@ -8,7 +8,7 @@
  * 4. Confidence & sanity routing ('publish' | 'needs_review' | 'skip').
  */
 
-import type { BreakdownDraft, GeminiAnalysisResult } from "./gemini.ts";
+import type { AiAnalysisResult, BreakdownDraft } from "./groq.ts";
 import { formatDisplayDateDDMMYYYY } from "./fireflies.ts";
 
 export interface NormalizedMeetingPayload {
@@ -64,13 +64,20 @@ export interface DeterministicValidationResult {
     modelsUsed: {
       extractor: string;
       validator: string | null;
+      chunkModels?: string[];
+      chunkCount?: number;
     };
   };
 }
 
 export function cleanOneLine(text: unknown): string {
   if (typeof text !== "string") return "";
-  return text.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+  return text
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[\u00A0\r\n\t]+/g, " ")
+    .replace(/[\u2010-\u2012]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function isValidISODate(val: string): boolean {
@@ -120,10 +127,13 @@ export function unbundleAndNormalizeBreakdowns(
       continue;
     }
 
-    // Detect bundled serials (e.g., "33459 / 33400", "502 & 510", "1001, 1002")
+    // Detect bundled serials (e.g., "33459 / 33400", "502 & 510", "1001, 1002"), ignoring N/A and slashes inside (...)
     const serialSplitRegex = /\s*(?:\/|\band\b|&|,)\s*/i;
+    const isParentheticalSiteTag = /\([^)]*\/[^)]*\)/.test(rawSerial);
     const serialTokens = /^N\/?A$/i.test(rawSerial)
       ? ["N/A"]
+      : isParentheticalSiteTag
+      ? [rawSerial]
       : rawSerial
           .split(serialSplitRegex)
           .map((s) => s.trim())
@@ -182,7 +192,7 @@ export function unbundleAndNormalizeBreakdowns(
  * Validates AI analysis + enforces Reach International rules + computes publish/review/skip decision.
  */
 export function validateAndPrepareMeetingPayload(params: {
-  aiResult: GeminiAnalysisResult;
+  aiResult: AiAnalysisResult;
   isoDate: string;
   sentenceCount: number;
   minConfidence?: number;
@@ -287,9 +297,32 @@ export function validateAndPrepareMeetingPayload(params: {
     deterministicErrors.push("No breakdowns, parts, directives, or action items were extracted despite non-empty transcript.");
   }
 
-  const aiConfidence = typeof validation?.confidenceScore === "number" ? validation.confidenceScore : 0;
-  const aiIsValid = Boolean(validation?.isValid);
-  const requiresHumanReview = Boolean(validation?.requiresHumanReview);
+  const hasDevanagari = (val: unknown): boolean =>
+    typeof val === "string" && /[\u0900-\u097F]/.test(val);
+  const devanagariDetected =
+    hasDevanagari(focus) ||
+    machines.some((m) =>
+      [m.site, m.model, m.serial_number, m.issue, m.action, m.logistics, m.clarification, m.pending_issue, m.status].some(hasDevanagari)
+    ) ||
+    parts.some((p) => [p.part_name, p.equipment_context, p.status_next_steps].some(hasDevanagari)) ||
+    directives.some((d) => hasDevanagari(d.title) || d.points.some(hasDevanagari)) ||
+    actionItems.some((a) => hasDevanagari(a.person) || hasDevanagari(a.task));
+  if (devanagariDetected) {
+    deterministicErrors.push("Untranslated Devanagari script detected in extracted output; held for review.");
+  }
+
+  const aiConfidence = typeof validation?.confidenceScore === "number"
+    ? validation.confidenceScore
+    : (typeof aiResult.extractionDraft.confidenceScore === "number" ? aiResult.extractionDraft.confidenceScore : 0);
+  const requiresHumanReview = validation
+    ? Boolean(validation.requiresHumanReview)
+    : (Boolean(aiResult.extractionDraft.requiresHumanReview) || aiConfidence < minConfidence);
+  const aiIsValid = validation
+    ? Boolean(validation.isValid)
+    : (!requiresHumanReview && aiConfidence >= minConfidence);
+  const issuesFound = Array.isArray(validation?.issuesFound)
+    ? validation.issuesFound
+    : (Array.isArray(aiResult.extractionDraft.issuesFound) ? aiResult.extractionDraft.issuesFound : []);
 
   if (existingMeetingConflict) {
     deterministicErrors.push(
@@ -330,7 +363,7 @@ export function validateAndPrepareMeetingPayload(params: {
       aiIsValid,
       aiConfidenceScore: aiConfidence,
       requiresHumanReview,
-      issuesFound: Array.isArray(validation?.issuesFound) ? validation!.issuesFound : [],
+      issuesFound,
       correctionsApplied: Array.isArray(validation?.correctionsApplied) ? validation!.correctionsApplied : [],
       deterministicErrors,
       autoUnbundledCount,

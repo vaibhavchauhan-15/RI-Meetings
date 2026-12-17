@@ -6,11 +6,12 @@
 
 import {
   buildMeetingContextDocument,
+  computeTranscriptContentHash,
   fetchFirefliesTranscript,
   toISTDateYYYYMMDD,
   type FirefliesTranscript
 } from "./fireflies.ts";
-import { analyzeAndValidateMeeting } from "./gemini.ts";
+import { analyzeAndValidateMeeting, type GroqRateLimitScheduler } from "./groq.ts";
 import {
   validateAndPrepareMeetingPayload,
   type NormalizedMeetingPayload
@@ -25,66 +26,17 @@ export interface SupabaseLikeClient {
 
 export interface PipelineConfig {
   firefliesApiKey: string;
-  geminiApiKey: string;
+  groqApiKey: string;
   extractorModel?: string;
   validatorModel?: string;
+  enableConditionalAudit?: boolean;
   minConfidence?: number;
+  tpmLimit?: number;
+  wallClockBudgetMs?: number;
+  scheduler?: GroqRateLimitScheduler;
   allowOverwriteSameDay?: boolean;
+  reprocessedAt?: string | number | null;
   dryRun?: boolean;
-  summaryWaitMs?: number;
-}
-
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForSummaryOrSummarizedWebhook(params: {
-  supabase: SupabaseLikeClient;
-  transcriptId: string;
-  runId: string;
-  waitMs: number;
-}): Promise<{ superseded: boolean; reason?: string }> {
-  const { supabase, transcriptId, runId, waitMs } = params;
-  const pollIntervalMs = 7000;
-  const deadline = Date.now() + waitMs;
-
-  while (Date.now() < deadline) {
-    const remaining = deadline - Date.now();
-    await sleepMs(Math.min(pollIntervalMs, remaining));
-
-    try {
-      const { data: runs } = await supabase
-        .from("meeting_ingestion_runs")
-        .select("id, webhook_event, status")
-        .eq("fireflies_transcript_id", transcriptId)
-        .order("created_at", { ascending: false })
-        .limit(5);
-
-      const list = Array.isArray(runs) ? runs : [];
-      const self = list.find((r: { id: string }) => r.id === runId);
-      if (self && self.status === "skipped") {
-        return { superseded: true, reason: "Run superseded by incoming meeting.summarized webhook." };
-      }
-
-      const summarizedRun = list.find(
-        (r: { id: string; webhook_event: string; status: string }) =>
-          r.id !== runId &&
-          r.webhook_event === "meeting.summarized" &&
-          ["queued", "fetching_transcript", "analyzing", "validating", "ingested", "needs_review"].includes(r.status)
-      );
-
-      if (summarizedRun) {
-        return {
-          superseded: true,
-          reason: `Coordinated with active/completed meeting.summarized run (${summarizedRun.id}).`
-        };
-      }
-    } catch {
-      // Continue waiting until deadline if transient DB poll fails
-    }
-  }
-
-  return { superseded: false };
 }
 
 export interface PipelineOutcome {
@@ -247,7 +199,7 @@ async function sequentialUpsertFallback(
 }
 
 /**
- * Executes the complete Fireflies -> Gemini 2-pass -> Deterministic Gate -> Atomic DB Upsert pipeline.
+ * Executes the Fireflies (Summary + Notes + Transcript) -> Groq Structured Extraction -> Deterministic Gate -> Atomic DB Upsert pipeline.
  */
 export async function runFirefliesAutomationPipeline(params: {
   transcriptId: string;
@@ -261,79 +213,18 @@ export async function runFirefliesAutomationPipeline(params: {
   let transcriptMeta: Record<string, unknown> = {};
 
   try {
-    // 1. Fetch transcript & summary from Fireflies GraphQL
+    // 1. Fetch Fireflies AI summary, notes, and diarized transcript in one GraphQL request
     await updateRunRecord(supabase, runId, { status: "fetching_transcript" });
 
-    const isTranscriptOnlyEvent =
-      webhookEvent === "meeting.transcribed" || webhookEvent === "Transcription completed";
-
-    let transcript = preloadedTranscript
+    const transcript = preloadedTranscript
       ? preloadedTranscript
       : await fetchFirefliesTranscript(transcriptId, config.firefliesApiKey, {
-          waitForSummary: false
+          retryOnceIfEmpty: webhookEvent.startsWith("meeting.summarized")
         });
 
-    let isoDate = toISTDateYYYYMMDD(transcript.dateString ?? transcript.date);
-    let contextDoc = buildMeetingContextDocument(transcript, isoDate);
-
-    // Dual-event coordination: if meeting.transcribed fired before Fireflies finished generating
-    // its AI summary, wait briefly for meeting.summarized so Gemini processes BOTH transcript + summary once.
-    const summaryWaitMs = Math.min(Math.max(config.summaryWaitMs ?? (isTranscriptOnlyEvent ? 35000 : 0), 0), 45000);
-    if (isTranscriptOnlyEvent && !contextDoc.summaryReady && !preloadedTranscript && supabase && runId && !config.dryRun && summaryWaitMs > 0) {
-      await updateRunRecord(supabase, runId, {
-        status: "awaiting_summary",
-        meeting_date: isoDate,
-        transcript_meta: {
-          firefliesId: transcript.id,
-          title: transcript.title || "",
-          dateString: transcript.dateString || null,
-          istDate: isoDate,
-          durationMinutes: transcript.duration ? Math.round(transcript.duration) : null,
-          organizerEmail: transcript.organizer_email || null,
-          transcriptUrl: transcript.transcript_url || null,
-          attendeeCount: contextDoc.attendeeNames.length,
-          attendees: contextDoc.attendeeNames,
-          sentenceCount: contextDoc.sentenceCount,
-          summaryReady: false
-        }
-      });
-
-      const coord = await waitForSummaryOrSummarizedWebhook({
-        supabase,
-        transcriptId,
-        runId,
-        waitMs: summaryWaitMs
-      });
-
-      if (coord.superseded) {
-        await updateRunRecord(supabase, runId, {
-          status: "skipped",
-          validation_report: {
-            coordinatedSkip: true,
-            reason: coord.reason
-          }
-        });
-        return {
-          status: "skipped",
-          runId,
-          meetingId: null,
-          date: isoDate,
-          confidenceScore: null,
-          decision: "skip",
-          validationReport: { coordinatedSkip: true, reason: coord.reason },
-          payload: null,
-          transcriptMeta: { firefliesId: transcript.id, summaryReady: false }
-        };
-      }
-
-      // Re-fetch Fireflies GraphQL in case summary finished without webhook delivery
-      transcript = await fetchFirefliesTranscript(transcriptId, config.firefliesApiKey, {
-        waitForSummary: false
-      });
-      isoDate = toISTDateYYYYMMDD(transcript.dateString ?? transcript.date);
-      contextDoc = buildMeetingContextDocument(transcript, isoDate);
-    }
-
+    const isoDate = toISTDateYYYYMMDD(transcript.dateString ?? transcript.date);
+    const contextDoc = buildMeetingContextDocument(transcript, isoDate);
+    const contentHash = await computeTranscriptContentHash(transcript);
     const { promptText, sentenceCount, attendeeNames, summaryReady } = contextDoc;
 
     transcriptMeta = {
@@ -347,10 +238,12 @@ export async function runFirefliesAutomationPipeline(params: {
       attendeeCount: attendeeNames.length,
       attendees: attendeeNames,
       sentenceCount,
-      summaryReady
+      summaryReady,
+      contentHash,
+      ...(config.reprocessedAt ? { reprocessedAt: String(config.reprocessedAt) } : {})
     };
 
-    // 2. Analyze + Self-Audit with Gemini
+    // 2. Analyze Summary + Notes + Transcript simultaneously via Groq Cloud
     await updateRunRecord(supabase, runId, {
       status: "analyzing",
       meeting_date: isoDate,
@@ -359,9 +252,13 @@ export async function runFirefliesAutomationPipeline(params: {
 
     const aiResult = await analyzeAndValidateMeeting({
       contextDocument: promptText,
-      apiKey: config.geminiApiKey,
+      apiKey: config.groqApiKey,
       extractorModel: config.extractorModel,
-      validatorModel: config.validatorModel
+      validatorModel: config.validatorModel,
+      enableConditionalAudit: config.enableConditionalAudit,
+      tpmLimit: config.tpmLimit,
+      wallClockBudgetMs: config.wallClockBudgetMs,
+      scheduler: config.scheduler
     });
 
     // 3. Deterministic Validation & Same-Day Protection

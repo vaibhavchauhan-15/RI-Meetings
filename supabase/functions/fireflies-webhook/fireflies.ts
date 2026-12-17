@@ -26,12 +26,15 @@ export interface FirefliesExtendedSection {
 export interface FirefliesSummary {
   overview?: string | null;
   short_summary?: string | null;
+  short_overview?: string | null;
   shorthand_bullet?: string | null;
+  notes?: string | null;
   action_items?: string | null;
   keywords?: string[] | string | null;
   gist?: string | null;
   bullet_gist?: string | null;
   outline?: string | null;
+  meeting_type?: string | null;
   topics_discussed?: string[] | string | null;
   extended_sections?: FirefliesExtendedSection[] | null;
 }
@@ -76,12 +79,15 @@ query Transcript($transcriptId: String!) {
     summary {
       overview
       short_summary
+      short_overview
       shorthand_bullet
+      notes
       action_items
       keywords
       gist
       bullet_gist
       outline
+      meeting_type
       topics_discussed
       extended_sections {
         title
@@ -103,6 +109,8 @@ export function hasSummaryContent(summary?: FirefliesSummary | null): boolean {
   return Boolean(
     (summary.overview && summary.overview.trim()) ||
     (summary.short_summary && summary.short_summary.trim()) ||
+    (summary.short_overview && summary.short_overview.trim()) ||
+    (summary.notes && summary.notes.trim()) ||
     (summary.shorthand_bullet && summary.shorthand_bullet.trim()) ||
     (summary.action_items && summary.action_items.trim()) ||
     (summary.bullet_gist && summary.bullet_gist.trim()) ||
@@ -112,17 +120,18 @@ export function hasSummaryContent(summary?: FirefliesSummary | null): boolean {
 }
 
 /**
- * Fetches full Fireflies transcript + summary via GraphQL with retry and optional summary wait.
+ * Fetches full Fireflies transcript + summary in a single GraphQL request with retry & timeout.
  */
 export async function fetchFirefliesTranscript(
   transcriptId: string,
   apiKey: string,
-  options: { waitForSummary?: boolean; maxRetries?: number } = {}
+  options: { retryOnceIfEmpty?: boolean; maxRetries?: number; timeoutMs?: number } = {}
 ): Promise<FirefliesTranscript> {
   if (!transcriptId) throw new Error("Fireflies transcript ID is required.");
   if (!apiKey) throw new Error("FIREFLIES_API_KEY is missing.");
 
   const maxRetries = options.maxRetries ?? 3;
+  const timeoutMs = options.timeoutMs ?? 15000;
   let lastError: Error | null = null;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -136,7 +145,8 @@ export async function fetchFirefliesTranscript(
         body: JSON.stringify({
           query: TRANSCRIPT_QUERY,
           variables: { transcriptId }
-        })
+        }),
+        signal: AbortSignal.timeout(timeoutMs)
       });
 
       if (response.status === 429 || response.status >= 500) {
@@ -165,9 +175,13 @@ export async function fetchFirefliesTranscript(
         throw new Error(`Fireflies transcript not found for ID "${transcriptId}".`);
       }
 
-      // If triggered by meeting.transcribed before Fireflies finished summary, poll once after 4s
-      if (options.waitForSummary && !hasSummaryContent(transcript.summary) && attempt === 1) {
-        await sleep(4000);
+      // If meeting.summarized fired while Fireflies GraphQL replication is still settling, retry once after 2s
+      const missingParts =
+        !hasSummaryContent(transcript.summary) ||
+        !Array.isArray(transcript.sentences) ||
+        transcript.sentences.length === 0;
+      if (options.retryOnceIfEmpty && missingParts && attempt === 1) {
+        await sleep(2000);
         continue;
       }
 
@@ -182,6 +196,93 @@ export async function fetchFirefliesTranscript(
   }
 
   throw lastError ?? new Error("Failed to fetch Fireflies transcript.");
+}
+
+export interface FirefliesTranscriptListItem {
+  id: string;
+  title?: string | null;
+  date?: number | string | null;
+  dateString?: string | null;
+  duration?: number | null;
+  organizer_email?: string | null;
+  transcript_url?: string | null;
+  summary?: FirefliesSummary | null;
+}
+
+const TRANSCRIPTS_LIST_QUERY = `
+query ListTranscripts($fromDate: DateTime, $toDate: DateTime, $limit: Int, $skip: Int) {
+  transcripts(fromDate: $fromDate, toDate: $toDate, limit: $limit, skip: $skip) {
+    id
+    title
+    date
+    dateString
+    duration
+    organizer_email
+    transcript_url
+    summary {
+      overview
+      short_summary
+      shorthand_bullet
+      notes
+      action_items
+    }
+  }
+}`;
+
+/**
+ * Lists Fireflies transcripts via GraphQL (supports pagination and optional ISO date bounds).
+ */
+export async function listFirefliesTranscripts(
+  apiKey: string,
+  options: { fromDate?: string; toDate?: string; limit?: number; timeoutMs?: number } = {}
+): Promise<FirefliesTranscriptListItem[]> {
+  if (!apiKey) throw new Error("FIREFLIES_API_KEY is missing.");
+
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 50);
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const results: FirefliesTranscriptListItem[] = [];
+  let skip = 0;
+
+  while (true) {
+    const response = await fetch(FIREFLIES_GRAPHQL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        query: TRANSCRIPTS_LIST_QUERY,
+        variables: {
+          ...(options.fromDate ? { fromDate: options.fromDate } : {}),
+          ...(options.toDate ? { toDate: options.toDate } : {}),
+          limit,
+          skip
+        }
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Fireflies list API failed (${response.status}): ${text.slice(0, 300)}`);
+    }
+
+    const json = await response.json();
+    if (Array.isArray(json.errors) && json.errors.length > 0) {
+      const msg = json.errors.map((e: { message?: string }) => e.message || JSON.stringify(e)).join("; ");
+      throw new Error(`Fireflies GraphQL error: ${msg}`);
+    }
+
+    const page = Array.isArray(json?.data?.transcripts)
+      ? (json.data.transcripts as FirefliesTranscriptListItem[])
+      : [];
+    results.push(...page);
+
+    if (page.length < limit || results.length >= 250) break;
+    skip += limit;
+  }
+
+  return results;
 }
 
 /**
@@ -225,9 +326,11 @@ export function formatDisplayDateDDMMYYYY(isoDate: string): string {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
+const BACKCHANNEL_ONLY_REGEX = /^(?:हाँ+|जी(?:\s*सर)?|ओके|ठीक(?:\s*है)?|बोलो|हेलो+|राधे\s*राधे|नमस्ते|ok(?:ay)?|yes|yeah|yep|hello|hi|hmm+|right|sure|done)[.।,!\s]*$/i;
+
 /**
  * Merges consecutive sentences by the same speaker to cut token overhead by 40-60%
- * while keeping full conversational fidelity.
+ * while keeping full conversational fidelity and dropping empty/pure backchannel filler.
  */
 export function compactSentences(sentences: FirefliesSentence[] = []): string {
   if (!Array.isArray(sentences) || sentences.length === 0) return "";
@@ -237,6 +340,9 @@ export function compactSentences(sentences: FirefliesSentence[] = []): string {
   for (const s of sentences) {
     const text = (s?.text || "").replace(/\s+/g, " ").trim();
     if (!text) continue;
+    if (text.length <= 16 && !/\d/.test(text) && BACKCHANNEL_ONLY_REGEX.test(text)) {
+      continue;
+    }
     const speaker = (s?.speaker_name || "Speaker").replace(/\s+/g, " ").trim();
 
     const prev = turns[turns.length - 1];
@@ -251,10 +357,38 @@ export function compactSentences(sentences: FirefliesSentence[] = []): string {
 }
 
 /**
- * Builds the unified AI prompt payload containing metadata, Fireflies summary, and compacted transcript.
+ * Computes a deterministic SHA-256 hash of a Fireflies transcript's title, summary/notes,
+ * and spoken sentences so updates to existing meetings can be detected accurately.
+ */
+export async function computeTranscriptContentHash(transcript: FirefliesTranscript): Promise<string> {
+  const s = transcript.summary || {};
+  const canonical = JSON.stringify({
+    title: transcript.title || "",
+    duration: transcript.duration || null,
+    overview: s.overview || "",
+    short_summary: s.short_summary || "",
+    short_overview: s.short_overview || "",
+    notes: s.notes || "",
+    shorthand_bullet: s.shorthand_bullet || "",
+    action_items: s.action_items || "",
+    outline: s.outline || "",
+    extended_sections: s.extended_sections || [],
+    sentences: (transcript.sentences || []).map((line) => [line?.speaker_name || "", line?.text || ""])
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Builds the unified AI prompt payload containing metadata, Fireflies summary/notes, and compacted transcript.
  */
 export function buildMeetingContextDocument(transcript: FirefliesTranscript, isoDateIST: string): {
   promptText: string;
+  metadataText: string;
+  summaryText: string;
+  transcriptText: string;
   sentenceCount: number;
   attendeeNames: string[];
   summaryReady: boolean;
@@ -290,33 +424,61 @@ export function buildMeetingContextDocument(transcript: FirefliesTranscript, iso
         .join("\n\n")
     : "";
 
-  const sections = [
+  // Include non-empty, high-signal summary & notes fields without repeating overlapping fields
+  const summaryLines: string[] = [
+    "=== FIREFLIES AI SUMMARY & NOTES ===",
+    `Summary Available: ${summaryReady ? "Yes" : "No"}`
+  ];
+  const overview = summary.overview?.trim();
+  const notes = summary.notes?.trim();
+  const shorthand = summary.shorthand_bullet?.trim();
+  const shortSummary = summary.short_summary?.trim();
+  const shortOverview = summary.short_overview?.trim();
+  const bulletGist = summary.bullet_gist?.trim();
+  const gist = summary.gist?.trim();
+
+  if (overview) summaryLines.push(`Overview: ${overview}`);
+  else if (shortOverview) summaryLines.push(`Short Overview: ${shortOverview}`);
+  else if (shortSummary) summaryLines.push(`Short Summary: ${shortSummary}`);
+  else if (gist) summaryLines.push(`Gist: ${gist}`);
+
+  if (notes) summaryLines.push(`Meeting Notes:\n${notes}`);
+  else if (shorthand) summaryLines.push(`Shorthand Bullets:\n${shorthand}`);
+  else if (bulletGist) summaryLines.push(`Bullet Gist:\n${bulletGist}`);
+
+  if (summary.outline?.trim()) summaryLines.push(`Outline:\n${summary.outline.trim()}`);
+  if (summary.action_items?.trim()) summaryLines.push(`Fireflies Action Items:\n${summary.action_items.trim()}`);
+  if (topicsStr.trim()) summaryLines.push(`Topics Discussed: ${topicsStr.trim()}`);
+  if (keywordsStr.trim()) summaryLines.push(`Keywords: ${keywordsStr.trim()}`);
+  if (extendedSectionsStr.trim()) summaryLines.push(`Custom Summary Sections:\n${extendedSectionsStr.trim()}`);
+
+  const metadataLines = [
     "=== MEETING METADATA ===",
     `Fireflies ID: ${transcript.id}`,
     `Meeting Title: ${transcript.title || "Daily Operations Meeting"}`,
     `Meeting Date (IST): ${isoDateIST} (${formatDisplayDateDDMMYYYY(isoDateIST)})`,
     `Duration (minutes): ${transcript.duration ? Math.round(transcript.duration) : "Unknown"}`,
-    `Attendees: ${attendeeNames.length > 0 ? attendeeNames.join(", ") : "Not listed"}`,
+    `Attendees: ${attendeeNames.length > 0 ? attendeeNames.join(", ") : "Not listed"}`
+  ];
+
+  const metadataText = metadataLines.join("\n");
+  const summaryText = summaryLines.join("\n");
+  const transcriptText = cappedTranscript || "(No transcript sentences available)";
+
+  const sections = [
+    metadataText,
     "",
-    "=== FIREFLIES AI SUMMARY ===",
-    `Summary Available: ${summaryReady ? "Yes" : "No"}`,
-    `Gist: ${summary.gist || "N/A"}`,
-    `Short Summary: ${summary.short_summary || "N/A"}`,
-    `Overview: ${summary.overview || "N/A"}`,
-    `Bullet Gist:\n${summary.bullet_gist || "N/A"}`,
-    `Topics Discussed: ${topicsStr || "N/A"}`,
-    `Keywords: ${keywordsStr || "N/A"}`,
-    `Outline:\n${summary.outline || "N/A"}`,
-    `Shorthand Bullets:\n${summary.shorthand_bullet || "N/A"}`,
-    `Fireflies Action Items:\n${summary.action_items || "N/A"}`,
-    ...(extendedSectionsStr ? [`Custom Summary Sections:\n${extendedSectionsStr}`] : []),
+    summaryText,
     "",
     "=== DIARIZED TRANSCRIPT ===",
-    cappedTranscript || "(No transcript sentences available)"
+    transcriptText
   ];
 
   return {
     promptText: sections.join("\n"),
+    metadataText,
+    summaryText,
+    transcriptText,
     sentenceCount: sentences.length,
     attendeeNames,
     summaryReady

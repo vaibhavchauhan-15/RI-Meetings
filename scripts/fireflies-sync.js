@@ -1,7 +1,9 @@
 /**
- * Reach International Operations - Fireflies.ai Automation CLI & Review Manager
+ * Reach International Operations - Fireflies.ai + Groq Automation CLI & Review Manager
  *
  * Commands:
+ *   node scripts/fireflies-sync.js --list [--since YYYY-MM-DD]
+ *   node scripts/fireflies-sync.js --sync-since <YYYY-MM-DD> [--dry-run] [--allow-overwrite] [--include-updates]
  *   node scripts/fireflies-sync.js --transcript <id> [--dry-run] [--allow-overwrite]
  *   node scripts/fireflies-sync.js --test-ai <path-to-transcript.txt> [--date YYYY-MM-DD]
  *   node scripts/fireflies-sync.js --runs
@@ -17,6 +19,14 @@ import {
     runFirefliesAutomationPipeline,
     persistAndVerifyMeeting
 } from '../supabase/functions/fireflies-webhook/pipeline.ts';
+import { GroqRateLimitScheduler } from '../supabase/functions/fireflies-webhook/groq.ts';
+import {
+    listFirefliesTranscripts,
+    fetchFirefliesTranscript,
+    computeTranscriptContentHash,
+    toISTDateYYYYMMDD,
+    hasSummaryContent
+} from '../supabase/functions/fireflies-webhook/fireflies.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,9 +68,11 @@ async function main() {
 
     if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
         console.log(`
-Reach International - Fireflies.ai + Gemini Automation CLI
+Reach International - Fireflies.ai + Groq Automation CLI
 
 Usage:
+  node scripts/fireflies-sync.js --list [--since YYYY-MM-DD]
+  node scripts/fireflies-sync.js --sync-since <YYYY-MM-DD> [--dry-run] [--allow-overwrite] [--include-updates]
   node scripts/fireflies-sync.js --transcript <fireflies-id> [--dry-run] [--allow-overwrite]
   node scripts/fireflies-sync.js --test-ai <transcript.txt> [--date YYYY-MM-DD]
   node scripts/fireflies-sync.js --runs
@@ -68,7 +80,9 @@ Usage:
   node scripts/fireflies-sync.js --retry <run-id>
 
 Environment variables (.env or shell):
-  GEMINI_API_KEY               Google Gemini API key
+  GROQ_API_KEY                 Groq Cloud API key
+  GROQ_EXTRACTOR_MODEL         Primary Groq model (default: openai/gpt-oss-120b)
+  GROQ_TPM_LIMIT               Tokens-per-minute budget per model (default: 8000)
   FIREFLIES_API_KEY            Fireflies GraphQL API key
   SUPABASE_URL                 Supabase project URL
   SUPABASE_SERVICE_ROLE_KEY    Supabase service role key
@@ -76,17 +90,19 @@ Environment variables (.env or shell):
         return;
     }
 
-    const geminiApiKey = getEnv('GEMINI_API_KEY');
+    const groqApiKey = getEnv('GROQ_API_KEY');
     const firefliesApiKey = getEnv('FIREFLIES_API_KEY');
-    const extractorModel = getEnv('GEMINI_EXTRACTOR_MODEL', 'gemini-3.5-flash');
-    const validatorModel = getEnv('GEMINI_VALIDATOR_MODEL', 'gemini-3.5-flash');
-    const minConfidence = Number(getEnv('GEMINI_MIN_CONFIDENCE', '80'));
+    const extractorModel = getEnv('GROQ_MODEL') || getEnv('GROQ_EXTRACTOR_MODEL', 'openai/gpt-oss-120b');
+    const validatorModel = getEnv('GROQ_VALIDATOR_MODEL') || extractorModel;
+    const enableConditionalAudit = getEnv('GROQ_CONDITIONAL_AUDIT') === 'true';
+    const minConfidence = Number(getEnv('GROQ_MIN_CONFIDENCE', '80'));
+    const tpmLimit = Number(getEnv('GROQ_TPM_LIMIT', '8000'));
 
-    // 1. --test-ai <file>: Dry-run Gemini Pass 1 + Pass 2 + Deterministic validation on raw text
+    // 1. --test-ai <file>: Dry-run Groq extraction + Deterministic validation on raw text
     const testAiFile = getFlagValue(args, '--test-ai');
     if (testAiFile) {
-        if (!geminiApiKey) {
-            throw new Error('GEMINI_API_KEY is required for --test-ai.');
+        if (!groqApiKey) {
+            throw new Error('GROQ_API_KEY is required for --test-ai.');
         }
         const resolved = path.resolve(process.cwd(), testAiFile);
         const rawText = fs.readFileSync(resolved, 'utf8');
@@ -101,7 +117,7 @@ Environment variables (.env or shell):
             }))
             .filter((s) => s.text.length > 0);
 
-        console.log(`\n🧪 Running Gemini Pass 1 + Pass 2 + Deterministic Gate on "${testAiFile}" (IST Date: ${dateOverride})...\n`);
+        console.log(`\n🧪 Running Groq Analysis + Deterministic Gate on "${testAiFile}" (IST Date: ${dateOverride})...\n`);
         const outcome = await runFirefliesAutomationPipeline({
             transcriptId: `local-test-${dateOverride}`,
             webhookEvent: 'manual_test',
@@ -109,10 +125,13 @@ Environment variables (.env or shell):
             supabase: null,
             config: {
                 firefliesApiKey: 'unused-local-test',
-                geminiApiKey,
+                groqApiKey,
                 extractorModel,
                 validatorModel,
+                enableConditionalAudit,
                 minConfidence,
+                tpmLimit,
+                wallClockBudgetMs: 300000,
                 dryRun: true
             },
             preloadedTranscript: {
@@ -121,7 +140,7 @@ Environment variables (.env or shell):
                 dateString: `${dateOverride}T05:00:00.000Z`,
                 duration: 45,
                 sentences,
-                summary: { overview: '', shorthand_bullet: '', action_items: '' }
+                summary: { overview: '', notes: '', shorthand_bullet: '', action_items: '' }
             }
         });
 
@@ -130,6 +149,165 @@ Environment variables (.env or shell):
     }
 
     const supabase = getSupabaseAdmin();
+
+    // 1b. --list / --sync-since <YYYY-MM-DD>: List or backfill missing/updated Fireflies meetings
+    const syncSince = getFlagValue(args, '--sync-since');
+    if (args.includes('--list') || syncSince) {
+        if (!firefliesApiKey) {
+            throw new Error('FIREFLIES_API_KEY is required for --list and --sync-since.');
+        }
+
+        const sinceDate = syncSince || getFlagValue(args, '--since') || '2026-12-01';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(sinceDate)) {
+            throw new Error(`Invalid date "${sinceDate}". Expected YYYY-MM-DD.`);
+        }
+
+        // Pad UTC query by 1 day before sinceDate to capture early-morning IST meetings cleanly
+        const queryFrom = new Date(new Date(`${sinceDate}T00:00:00.000Z`).getTime() - 24 * 60 * 60 * 1000).toISOString();
+        const transcripts = await listFirefliesTranscripts(firefliesApiKey, { fromDate: queryFrom, limit: 50 });
+
+        const { data: dbMeetings, error: dbErr } = await supabase
+            .from('meetings')
+            .select('id, date, title, is_holiday, not_recorded, no_meeting_held, breakdowns_count')
+            .gte('date', sinceDate);
+        if (dbErr) throw new Error(`Failed to fetch existing meetings: ${dbErr.message}`);
+
+        const existingByDate = new Map((dbMeetings || []).map((m) => [m.date, m]));
+        const candidates = transcripts
+            .map((t) => ({
+                ...t,
+                istDate: toISTDateYYYYMMDD(t.dateString ?? t.date),
+                summaryReady: hasSummaryContent(t.summary)
+            }))
+            .filter((t) => t.istDate >= sinceDate)
+            .sort((a, b) => a.istDate.localeCompare(b.istDate));
+
+        if (args.includes('--list')) {
+            console.table(candidates.map((c) => ({
+                FirefliesID: c.id,
+                ISTDate: c.istDate,
+                DurationMin: c.duration ? Math.round(c.duration) : '-',
+                SummaryReady: c.summaryReady,
+                InSupabase: existingByDate.has(c.istDate),
+                Title: (c.title || '').slice(0, 40)
+            })));
+            return;
+        }
+
+        if (!groqApiKey) {
+            throw new Error('GROQ_API_KEY is required for --sync-since.');
+        }
+
+        const dryRun = args.includes('--dry-run');
+        const allowOverwriteSameDay = args.includes('--allow-overwrite');
+        const includeUpdates = args.includes('--include-updates');
+
+        let toSync = [];
+        const preloadedMap = new Map();
+
+        if (allowOverwriteSameDay) {
+            toSync = candidates;
+        } else if (includeUpdates) {
+            const { data: ingestedRuns } = await supabase
+                .from('meeting_ingestion_runs')
+                .select('fireflies_transcript_id, transcript_meta, created_at')
+                .eq('status', 'ingested')
+                .gte('meeting_date', sinceDate)
+                .order('created_at', { ascending: false });
+
+            const latestHashByFfId = new Map();
+            for (const r of ingestedRuns || []) {
+                if (!latestHashByFfId.has(r.fireflies_transcript_id) && r.transcript_meta?.contentHash) {
+                    latestHashByFfId.set(r.fireflies_transcript_id, r.transcript_meta.contentHash);
+                }
+            }
+
+            for (const c of candidates) {
+                if (!existingByDate.has(c.istDate)) {
+                    toSync.push(c);
+                    continue;
+                }
+                const prevHash = latestHashByFfId.get(c.id);
+                const fullT = await fetchFirefliesTranscript(c.id, firefliesApiKey);
+                const latestHash = await computeTranscriptContentHash(fullT);
+                if (!prevHash || latestHash !== prevHash) {
+                    preloadedMap.set(c.id, fullT);
+                    toSync.push(c);
+                }
+            }
+        } else {
+            toSync = candidates.filter((c) => !existingByDate.has(c.istDate));
+        }
+
+        if (toSync.length === 0) {
+            console.log(`✅ All ${candidates.length} Fireflies meetings since ${sinceDate} are already synced in Supabase.`);
+            return;
+        }
+
+        console.log(`\n🚀 Found ${toSync.length} Fireflies meeting(s) to sync since ${sinceDate} (${dryRun ? 'DRY RUN' : 'LIVE SYNC'})...\n`);
+        const summaryRows = [];
+        const sharedScheduler = new GroqRateLimitScheduler(tpmLimit);
+
+        for (const item of toSync) {
+            let runId = null;
+            if (!dryRun) {
+                const { data: createdRun, error: runErr } = await supabase
+                    .from('meeting_ingestion_runs')
+                    .insert({
+                        fireflies_transcript_id: item.id,
+                        webhook_event: preloadedMap.has(item.id) ? 'manual_backfill:update' : 'manual_backfill',
+                        status: 'queued'
+                    })
+                    .select('id')
+                    .single();
+                if (!runErr && createdRun) runId = createdRun.id;
+            }
+
+            console.log(`⏳ Syncing ${item.istDate} (${item.id}, ${item.duration ? Math.round(item.duration) : '?'}m)...`);
+            const outcome = await runFirefliesAutomationPipeline({
+                transcriptId: item.id,
+                webhookEvent: 'manual_backfill',
+                runId,
+                supabase: dryRun ? null : supabase,
+                preloadedTranscript: preloadedMap.get(item.id),
+                config: {
+                    firefliesApiKey,
+                    groqApiKey,
+                    extractorModel,
+                    validatorModel,
+                    enableConditionalAudit,
+                    minConfidence,
+                    tpmLimit,
+                    wallClockBudgetMs: 300000,
+                    scheduler: sharedScheduler,
+                    allowOverwriteSameDay: allowOverwriteSameDay || preloadedMap.has(item.id),
+                    dryRun
+                }
+            });
+
+            summaryRows.push({
+                ISTDate: item.istDate,
+                FirefliesID: item.id,
+                Status: outcome.status,
+                Confidence: outcome.confidenceScore ?? '-',
+                Model: outcome.validationReport?.modelsUsed?.extractor || '-',
+                Chunks: outcome.validationReport?.modelsUsed?.chunkCount ?? 1,
+                Breakdowns: outcome.payload?.breakdowns?.length ?? 0,
+                Parts: outcome.payload?.parts?.length ?? 0,
+                Directives: outcome.payload?.directives?.length ?? 0,
+                Actions: outcome.payload?.action_items?.length ?? 0,
+                Error: outcome.error ? outcome.error.slice(0, 40) : '-'
+            });
+
+            if (outcome.status === 'failed') {
+                process.exitCode = 1;
+            }
+        }
+
+        console.log('\n📋 Backfill Summary:');
+        console.table(summaryRows);
+        return;
+    }
 
     // 2. --runs: Show recent automation runs
     if (args.includes('--runs')) {
@@ -211,8 +389,8 @@ Environment variables (.env or shell):
         throw new Error('Provide --transcript <fireflies-id>, --test-ai <file>, --runs, --approve <run-id>, or --retry <run-id>.');
     }
 
-    if (!firefliesApiKey || !geminiApiKey) {
-        throw new Error('Both FIREFLIES_API_KEY and GEMINI_API_KEY are required.');
+    if (!firefliesApiKey || !groqApiKey) {
+        throw new Error('Both FIREFLIES_API_KEY and GROQ_API_KEY are required.');
     }
 
     const dryRun = args.includes('--dry-run');
@@ -240,10 +418,13 @@ Environment variables (.env or shell):
         supabase: dryRun ? null : supabase,
         config: {
             firefliesApiKey,
-            geminiApiKey,
+            groqApiKey,
             extractorModel,
             validatorModel,
+            enableConditionalAudit,
             minConfidence,
+            tpmLimit,
+            wallClockBudgetMs: 300000,
             allowOverwriteSameDay,
             dryRun
         }
