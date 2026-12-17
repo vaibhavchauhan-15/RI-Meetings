@@ -81,6 +81,9 @@ export function searchMeetings(query, searchIndex) {
             item.title,
             item.focus,
             item.holidayName,
+            item.dayTypeLabel,
+            item.weekday,
+            ...(Array.isArray(item.observances) ? item.observances : []),
             item.keywords,
             ...(Array.isArray(item.sites) ? item.sites : []),
             ...(Array.isArray(item.people) ? item.people : []),
@@ -135,7 +138,17 @@ export function getChronologicalNavigation(currentDate, chronologicalSequence = 
     }
 
     const isoDate = normalizeDateToYYYYMMDD(currentDate);
-    const navigableList = chronologicalSequence.filter(m => !m.isHoliday && !m.noMeetingHeld && !m.notRecorded);
+    const navigableList = chronologicalSequence.filter(m =>
+        !m.isHoliday &&
+        !m.noMeetingHeld &&
+        !m.notRecorded &&
+        !m.noMeetingRecorded &&
+        m.dayType !== 'sunday_holiday' &&
+        m.dayType !== 'company_holiday' &&
+        m.dayType !== 'no_meeting_recorded' &&
+        m.dayType !== 'no_meeting_held' &&
+        m.dayType !== 'recording_unavailable'
+    );
 
     const currentIndex = navigableList.findIndex(m => 
         m.date === isoDate || 
@@ -144,8 +157,24 @@ export function getChronologicalNavigation(currentDate, chronologicalSequence = 
         m.dateDisplay === currentDate
     );
 
-    const prevMeeting = currentIndex > 0 ? navigableList[currentIndex - 1] : null;
-    const nextMeeting = currentIndex >= 0 && currentIndex < navigableList.length - 1 ? navigableList[currentIndex + 1] : null;
+    if (currentIndex >= 0) {
+        const prevMeeting = currentIndex > 0 ? navigableList[currentIndex - 1] : null;
+        const nextMeeting = currentIndex < navigableList.length - 1 ? navigableList[currentIndex + 1] : null;
+        return { prevMeeting, nextMeeting };
+    }
+
+    // When viewing a Holiday, Sunday Holiday, No Meeting Recorded, or No Meeting Held document,
+    // link smartly to the closest operational meetings strictly before and after this date.
+    let prevMeeting = null;
+    let nextMeeting = null;
+    for (const item of navigableList) {
+        if (!item?.date) continue;
+        if (item.date < isoDate) {
+            if (!prevMeeting || item.date > prevMeeting.date) prevMeeting = item;
+        } else if (item.date > isoDate) {
+            if (!nextMeeting || item.date < nextMeeting.date) nextMeeting = item;
+        }
+    }
 
     return { prevMeeting, nextMeeting };
 }

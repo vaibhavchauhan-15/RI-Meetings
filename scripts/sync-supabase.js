@@ -23,6 +23,9 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { createClient } from '@supabase/supabase-js';
 import { unbundleBreakdownEntry } from '../src/utils/breakdownNormalizer.js';
 import { formatDateDDMMYYYY, normalizeDateToYYYYMMDD } from '../src/utils/meetingUtils.js';
+import { getDaysInMonth, isSundayDate } from '../src/features/holidays/utils/holidayDateUtils.js';
+import { getHolidayForDate } from '../src/features/holidays/services/holidayService.js';
+import { buildSyntheticDayRecord, getTodayIST } from '../src/features/meeting-reports/utils/meetingDayClassifier.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,7 +87,9 @@ export function normalizeMeetingPayload(raw) {
     const title = cleanOneLine(raw.title) || displayDate;
     const focus = cleanOneLine(raw.focus) || '';
     const isHoliday = Boolean(raw.isHoliday);
-    const holidayName = isHoliday ? (cleanOneLine(raw.holidayName) || 'Holiday') : null;
+    const holidayName = isHoliday
+        ? (cleanOneLine(raw.holidayName) || getHolidayForDate(isoDate)?.name || (isSundayDate(isoDate) ? 'Sunday Holiday' : 'Holiday'))
+        : null;
     const noMeetingHeld = Boolean(raw.noMeetingHeld);
     const notRecorded = Boolean(raw.notRecorded);
 
@@ -339,6 +344,109 @@ export async function listRecentMeetings(limit = 10) {
 }
 
 // ----------------------------------------------------------------------------
+// Auto-Fill Missing Month Days (Sunday Holidays / Company Holidays / No Meeting)
+// ----------------------------------------------------------------------------
+export async function fillMissingMonthDaysInSupabase(monthKey, { throughDate = null, dryRun = false } = {}) {
+    if (!/^\d{4}-\d{2}$/.test(String(monthKey || '').trim())) {
+        throw new Error(`Invalid month format "${monthKey}". Expected YYYY-MM (e.g. 2026-12).`);
+    }
+
+    const [yearStr, monthStr] = monthKey.split('-');
+    const yearInt = parseInt(yearStr, 10);
+    const monthInt = parseInt(monthStr, 10);
+    if (monthInt < 1 || monthInt > 12) {
+        throw new Error(`Invalid month number in "${monthKey}".`);
+    }
+
+    const daysInMonth = getDaysInMonth(yearInt, monthInt);
+    const monthStart = `${monthKey}-01`;
+    const monthEnd = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
+    const todayIST = getTodayIST();
+
+    let effectiveEnd;
+    if (throughDate) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate)) {
+            throw new Error(`Invalid --through date "${throughDate}". Expected YYYY-MM-DD.`);
+        }
+        effectiveEnd = throughDate < monthStart ? monthStart : (throughDate > monthEnd ? monthEnd : throughDate);
+    } else if (monthKey === todayIST.slice(0, 7)) {
+        effectiveEnd = todayIST;
+    } else if (monthEnd < todayIST) {
+        effectiveEnd = monthEnd;
+    } else {
+        throw new Error(`Refusing to auto-fill future month ${monthKey} without --through YYYY-MM-DD.`);
+    }
+
+    const { data: existingRows, error: fetchErr } = await supabaseAdmin
+        .from('meetings')
+        .select('id, date, title, is_holiday, holiday_name, no_meeting_held, not_recorded, breakdowns_count')
+        .gte('date', monthStart)
+        .lte('date', monthEnd)
+        .order('date', { ascending: true });
+
+    if (fetchErr) {
+        throw new Error(`Failed to fetch existing meetings for ${monthKey}: ${fetchErr.message}`);
+    }
+
+    const existingByDate = new Map((existingRows || []).map(r => [r.date, r]));
+    const endDay = parseInt(effectiveEnd.slice(8, 10), 10);
+    const missingPayloads = [];
+
+    for (let day = 1; day <= endDay; day++) {
+        const isoDate = `${monthKey}-${String(day).padStart(2, '0')}`;
+        if (existingByDate.has(isoDate)) continue;
+
+        const synthetic = buildSyntheticDayRecord(isoDate, { todayIST });
+        if (!synthetic) continue;
+
+        missingPayloads.push({
+            id: synthetic.id,
+            title: synthetic.title,
+            date: synthetic.date,
+            dateFormatted: synthetic.dateFormatted,
+            focus: synthetic.focus,
+            isHoliday: synthetic.isHoliday,
+            holidayName: synthetic.holidayName,
+            noMeetingHeld: synthetic.noMeetingHeld,
+            notRecorded: synthetic.notRecorded,
+            dayTypeLabel: synthetic.dayTypeLabel,
+            weekday: synthetic.weekday,
+            breakdowns: [],
+            parts: [],
+            directives: [],
+            actionItems: []
+        });
+    }
+
+    if (dryRun || missingPayloads.length === 0) {
+        return {
+            monthKey,
+            effectiveEnd,
+            existingCount: existingByDate.size,
+            createdCount: 0,
+            missingPayloads,
+            dryRun
+        };
+    }
+
+    const syncedResults = [];
+    for (const payload of missingPayloads) {
+        const res = await syncToSupabase(payload, { verify: true });
+        syncedResults.push({ ...res, dayTypeLabel: payload.dayTypeLabel, weekday: payload.weekday });
+    }
+
+    return {
+        monthKey,
+        effectiveEnd,
+        existingCount: existingByDate.size,
+        createdCount: syncedResults.length,
+        missingPayloads,
+        syncedResults,
+        dryRun: false
+    };
+}
+
+// ----------------------------------------------------------------------------
 // Universal Input Loader
 // ----------------------------------------------------------------------------
 export async function loadMeetingInput(inputStr) {
@@ -409,10 +517,13 @@ Usage:
   npm run sync:supabase -- <path-or-json>
 
 Options:
-  --list, -l             List the last 10 meetings in Supabase
-  --verify <meeting-id>  Run an explicit verification check on an existing meeting
-  --json '<json-str>'    Sync meeting directly from JSON string argument
-  --help, -h             Show this help message
+  --list, -l                List the last 10 meetings in Supabase
+  --verify <meeting-id>     Run an explicit verification check on an existing meeting
+  --fill-month <YYYY-MM>    Auto-fill missing Sundays/Holidays/No-Meeting days in Supabase up to today
+  --through <YYYY-MM-DD>    Optional end date for --fill-month
+  --dry-run                 Preview --fill-month changes without writing to Supabase
+  --json '<json-str>'       Sync meeting directly from JSON string argument
+  --help, -h                Show this help message
 
 Examples:
   node scripts/sync-supabase.js scripts/sync-oct-15-16.js
@@ -420,6 +531,8 @@ Examples:
   node scripts/sync-supabase.js --json '{"date":"2026-10-16",...}'
   cat meeting.json | node scripts/sync-supabase.js
   node scripts/sync-supabase.js --verify meet-2026-10-16
+  node scripts/sync-supabase.js --fill-month 2026-12 --dry-run
+  node scripts/sync-supabase.js --fill-month 2026-12
   node scripts/sync-supabase.js --list
         `);
         process.exit(0);
@@ -439,6 +552,39 @@ Examples:
             Actions: m.action_items_count,
             Holiday: m.is_holiday ? (m.holiday_name || 'Yes') : 'No'
         })));
+        process.exit(0);
+    }
+
+    // Handle --fill-month <YYYY-MM>
+    const fillIdx = args.indexOf('--fill-month');
+    if (fillIdx !== -1 && args[fillIdx + 1]) {
+        const monthKey = args[fillIdx + 1];
+        const throughIdx = args.indexOf('--through');
+        const throughDate = throughIdx !== -1 && args[throughIdx + 1] ? args[throughIdx + 1] : null;
+        const dryRun = args.includes('--dry-run');
+
+        console.log(`\n📅 Checking missing cards for ${monthKey} (${dryRun ? 'DRY RUN' : 'LIVE SUPABASE SYNC'})...`);
+        const summary = await fillMissingMonthDaysInSupabase(monthKey, { throughDate, dryRun });
+        console.log(`   - Range checked: ${monthKey}-01 through ${summary.effectiveEnd}`);
+        console.log(`   - Already in DB: ${summary.existingCount} day(s)`);
+        console.log(`   - Missing days:  ${summary.missingPayloads.length} day(s)`);
+
+        if (summary.missingPayloads.length > 0) {
+            console.table(summary.missingPayloads.map(p => ({
+                ID: p.id,
+                Date: p.date,
+                Weekday: p.weekday,
+                CardType: p.dayTypeLabel,
+                Holiday: p.isHoliday ? p.holidayName : 'No',
+                Focus: p.focus
+            })));
+        }
+
+        if (dryRun) {
+            console.log('ℹ️  Dry run complete; no rows written to Supabase.\n');
+        } else {
+            console.log(`✅ Persisted and verified ${summary.createdCount} missing card(s) in Supabase.\n`);
+        }
         process.exit(0);
     }
 

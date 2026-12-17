@@ -4,6 +4,7 @@ import { useMeetingData } from '../hooks/useMeetingData.js';
 import { useMeetingUrlSync } from '../hooks/useMeetingUrlSync.js';
 import { useTextHighlighter } from '../hooks/useTextHighlighter.js';
 import { searchMeetings, getChronologicalNavigation } from '../utils/searchEngine.js';
+import { classifyMeetingDay } from '../utils/meetingDayClassifier.js';
 import { exportMonthBreakdownsToExcel } from '../services/excelExportService.js';
 import MeetingHeaderBar from './MeetingHeaderBar.jsx';
 import MonthFilterBar from './MonthFilterBar.jsx';
@@ -77,6 +78,7 @@ export default function MeetingSummariesPage({
     const [isExportingMonthExcel, setIsExportingMonthExcel] = useState(false);
     const [showScrollTop, setShowScrollTop] = useState(false);
     const [forbiddenResource, setForbiddenResource] = useState(null);
+    const [dayTypeFilter, setDayTypeFilter] = useState('all'); // 'all' | 'meetings' | 'holidays' | 'no_meeting'
 
     // Listen to real 403 Permission Denied events from API interceptor
     useEffect(() => {
@@ -136,6 +138,29 @@ export default function MeetingSummariesPage({
         return monthData?.meetings || [];
     }, [isSearching, searchResults, monthData]);
 
+    // Compute smart day-type counts for current month stream
+    const dayCategoryCounts = useMemo(() => {
+        const list = monthData?.meetings || [];
+        const counts = { all: list.length, meetings: 0, holidays: 0, no_meeting: 0 };
+        for (const item of list) {
+            const cat = classifyMeetingDay(item)?.filterCategory;
+            if (cat && counts[cat] !== undefined) {
+                counts[cat]++;
+            }
+        }
+        return counts;
+    }, [monthData]);
+
+    const filteredStreamMeetings = useMemo(() => {
+        if (isSearching || dayTypeFilter === 'all') return displayMeetings;
+        return displayMeetings.filter(m => classifyMeetingDay(m)?.filterCategory === dayTypeFilter);
+    }, [displayMeetings, isSearching, dayTypeFilter]);
+
+    // Reset day-type filter when switching months/years
+    useEffect(() => {
+        setDayTypeFilter('all');
+    }, [selectedYear, selectedMonth]);
+
     // Chronological navigation (Prev/Next non-holiday meeting)
     const { prevMeeting, nextMeeting } = useMemo(() => {
         if (!selectedMeetingMeta || !yearsData?.chronologicalSequence) {
@@ -160,6 +185,7 @@ export default function MeetingSummariesPage({
             setActiveDashboardTab('meetings');
             setShowCalendarSidebar(false);
             setCalendarSelectedDate(null);
+            setDayTypeFilter('all');
             if (cardsContainerRef.current) {
                 cardsContainerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
             }
@@ -348,6 +374,42 @@ export default function MeetingSummariesPage({
                             />
                         )}
 
+                        {/* Smart Day-Type Filter Strip (only shown when month has mixed day types) */}
+                        {!selectedMeetingMeta && !isSearching && !isLoadingInitial && !isLoadingMonth &&
+                            (dayCategoryCounts.holidays > 0 || dayCategoryCounts.no_meeting > 0) && (
+                            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5 flex-shrink-0 select-none">
+                                {[
+                                    { id: 'all', label: 'All Days', count: dayCategoryCounts.all },
+                                    { id: 'meetings', label: 'Meetings', count: dayCategoryCounts.meetings },
+                                    { id: 'holidays', label: 'Holidays & Sundays', count: dayCategoryCounts.holidays },
+                                    { id: 'no_meeting', label: 'No Meeting', count: dayCategoryCounts.no_meeting }
+                                ]
+                                    .filter(tab => tab.id === 'all' || tab.count > 0)
+                                    .map(tab => {
+                                        const active = dayTypeFilter === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                onClick={() => setDayTypeFilter(tab.id)}
+                                                className={`text-[11px] font-semibold px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-full border transition-all cursor-pointer inline-flex items-center gap-1.5 flex-shrink-0 min-h-[44px] sm:min-h-[32px] ${
+                                                    active
+                                                        ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                                                        : 'bg-white hover:bg-slate-50 text-slate-600 border-border-light'
+                                                }`}
+                                            >
+                                                <span>{tab.label}</span>
+                                                <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                                                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+                                                }`}>
+                                                    {tab.count}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                            </div>
+                        )}
+
                         {/* Document View vs Stream List View */}
                         {selectedMeetingMeta ? (
                             <div 
@@ -376,7 +438,7 @@ export default function MeetingSummariesPage({
                             </div>
                         ) : (
                             <MeetingList
-                                meetings={displayMeetings}
+                                meetings={filteredStreamMeetings}
                                 selectedMeetingId={selectedMeetingMeta?.id}
                                 onSelectMeeting={handleSelectMeeting}
                                 onOpenCalendar={handleOpenCalendarForDate}
@@ -384,6 +446,8 @@ export default function MeetingSummariesPage({
                                 isSearching={isSearching}
                                 searchQuery={currentSearchQuery}
                                 onClearSearch={() => updateSearchQuery('')}
+                                isFiltered={!isSearching && dayTypeFilter !== 'all'}
+                                onResetFilter={() => setDayTypeFilter('all')}
                                 containerRef={cardsContainerRef}
                             />
                         )}

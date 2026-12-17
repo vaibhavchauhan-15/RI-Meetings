@@ -35,5 +35,6 @@ export * from './schemas/meetingSchemas.js';
 // Utilities
 export * from './utils/breakdownNormalizer.js';
 export * from './utils/meetingDateUtils.js';
+export * from './utils/meetingDayClassifier.js';
 export * from './utils/meetingFormatters.js';
 export * from './utils/searchEngine.js';

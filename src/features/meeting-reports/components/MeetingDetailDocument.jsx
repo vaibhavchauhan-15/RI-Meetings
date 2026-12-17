@@ -1,16 +1,20 @@
 import React, { useState, useRef } from 'react';
-import { 
-    Copy, 
-    Check, 
-    FileSpreadsheet, 
-    Loader2, 
-    Presentation, 
-    PartyPopper, 
-    ArrowRight, 
-    WifiOff, 
-    Info 
+import {
+    Copy,
+    Check,
+    FileSpreadsheet,
+    Loader2,
+    Presentation,
+    PartyPopper,
+    Sun,
+    ArrowRight,
+    WifiOff,
+    CalendarMinus,
+    CalendarX,
+    CheckCircle2
 } from 'lucide-react';
 import { formatDateDDMMYYYY } from '../utils/meetingDateUtils.js';
+import { classifyMeetingDay, DAY_TYPES } from '../utils/meetingDayClassifier.js';
 import { formatMeetingSummary, copyTextToClipboard } from '../utils/meetingFormatters.js';
 import BreakdownSection from './BreakdownSection.jsx';
 import PartsSection from './PartsSection.jsx';
@@ -26,7 +30,9 @@ import { getUserErrorMessage } from '../../../lib/errors/AppError.js';
 
 /**
  * Full Operational Meeting Document Component
- * Orchestrates document header, action buttons, discrete breakdown sections, and chronological navigation.
+ * Orchestrates document header, action buttons, discrete breakdown sections,
+ * smart status banners (Sunday Holiday, Company Holiday, No Meeting Recorded, etc.),
+ * and chronological navigation.
  */
 export function MeetingDetailDocument({
     meeting,
@@ -44,10 +50,20 @@ export function MeetingDetailDocument({
     const copyTimeoutRef = useRef(null);
     const toast = useToast();
 
-    const displayDate = formatDateDDMMYYYY(meeting.date || meeting.dateDisplay || meeting.dateFormatted || meeting.title);
-    const isHoliday = Boolean(meeting.isHoliday);
-    const notRecorded = Boolean(meeting.notRecorded);
-    const noMeetingHeld = Boolean(meeting.noMeetingHeld);
+    const displayDate = formatDateDDMMYYYY(
+        meeting.date || meeting.dateDisplay || meeting.dateFormatted || meeting.title
+    );
+    const classified = classifyMeetingDay(meeting);
+    const {
+        dayType,
+        holidayName,
+        isSunday,
+        weekday,
+        observances,
+        hasZeroBreakdowns,
+        isNonOperationalDay,
+        companyHolidayObj
+    } = classified;
 
     const handleCopy = async () => {
         const text = formatMeetingSummary(meeting);
@@ -74,7 +90,7 @@ export function MeetingDetailDocument({
     };
 
     return (
-        <article 
+        <article
             ref={contentRef}
             data-annotation-root="true"
             className="bg-white border border-border-light rounded-2xl shadow-card p-4 sm:p-6 lg:p-8 flex flex-col gap-6 select-text transition-all relative w-full max-w-full min-w-0 overflow-hidden"
@@ -84,16 +100,67 @@ export function MeetingDetailDocument({
             <header className="flex flex-col gap-3 pb-5 border-b border-border-light">
                 <div className="flex items-start justify-between gap-3 flex-wrap sm:flex-nowrap">
                     <div>
-                        {isHoliday && (
-                            <div className="flex items-center gap-2 flex-wrap mb-1">
-                                <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 inline-flex items-center gap-1">
-                                    <PartyPopper className="w-3 h-3 text-amber-800" />
-                                    <span>{meeting.holidayName || 'Official Holiday'}</span>
+                        {/* Contextual Status Pills */}
+                        <div className="flex items-center gap-2 flex-wrap mb-1">
+                            {dayType === DAY_TYPES.SUNDAY_HOLIDAY && (
+                                <span className="text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded border border-rose-300/80 inline-flex items-center gap-1">
+                                    <Sun className="w-3 h-3 text-rose-700" />
+                                    <span>Sunday Holiday</span>
                                 </span>
-                            </div>
-                        )}
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1">
-                            {displayDate}
+                            )}
+                            {dayType === DAY_TYPES.COMPANY_HOLIDAY && (
+                                <>
+                                    <span className="text-[11px] font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 inline-flex items-center gap-1">
+                                        <PartyPopper className="w-3 h-3 text-amber-800" />
+                                        <span>{holidayName || 'Official Holiday'}</span>
+                                    </span>
+                                    {isSunday && (
+                                        <span className="text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded border border-rose-200 inline-flex items-center gap-1">
+                                            <Sun className="w-3 h-3 text-rose-700" />
+                                            <span>Sunday Weekly Off</span>
+                                        </span>
+                                    )}
+                                </>
+                            )}
+                            {dayType === DAY_TYPES.NO_MEETING_RECORDED && (
+                                <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-300/80 inline-flex items-center gap-1">
+                                    <CalendarMinus className="w-3 h-3 text-slate-600" />
+                                    <span>No Meeting Recorded</span>
+                                </span>
+                            )}
+                            {dayType === DAY_TYPES.RECORDING_UNAVAILABLE && (
+                                <span className="text-[11px] font-bold text-slate-700 bg-slate-200 px-2 py-0.5 rounded border border-slate-300 inline-flex items-center gap-1">
+                                    <WifiOff className="w-3 h-3 text-slate-600" />
+                                    <span>Recording Unavailable</span>
+                                </span>
+                            )}
+                            {dayType === DAY_TYPES.NO_MEETING_HELD && (
+                                <span className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200 inline-flex items-center gap-1">
+                                    <CalendarX className="w-3 h-3 text-slate-500" />
+                                    <span>No Meeting Held</span>
+                                </span>
+                            )}
+                            {dayType === DAY_TYPES.MEETING && isSunday && (
+                                <span className="text-[11px] font-bold text-rose-800 bg-rose-50 px-2 py-0.5 rounded border border-rose-200 inline-flex items-center gap-1">
+                                    <Sun className="w-3 h-3 text-rose-700" />
+                                    <span>Sunday Operational Session</span>
+                                </span>
+                            )}
+                            {dayType === DAY_TYPES.MEETING && !isSunday && companyHolidayObj && (
+                                <span className="text-[11px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 inline-flex items-center gap-1">
+                                    <PartyPopper className="w-3 h-3 text-amber-700" />
+                                    <span>{companyHolidayObj.name} Session</span>
+                                </span>
+                            )}
+                        </div>
+
+                        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 flex items-baseline gap-2 flex-wrap">
+                            <span>{displayDate}</span>
+                            {weekday && (
+                                <span className="text-sm sm:text-base font-semibold text-slate-400">
+                                    {weekday}
+                                </span>
+                            )}
                         </h2>
                     </div>
 
@@ -123,27 +190,29 @@ export function MeetingDetailDocument({
                         </Tooltip>
 
                         {/* Excel Export Button - Icon Only with Tooltip */}
-                        <Tooltip
-                            content={isExportingExcel ? 'Generating Excel report...' : 'Export breakdowns to Excel (.xlsx)'}
-                            position="bottom"
-                        >
-                            <button
-                                type="button"
-                                onClick={handleExportExcel}
-                                disabled={isExportingExcel}
-                                className="w-9 h-9 rounded-xl border border-border-light bg-white hover:bg-slate-50 text-emerald-700 hover:text-emerald-800 shadow-2xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center flex-shrink-0 group"
-                                aria-label="Export breakdowns to formatted Excel"
+                        {!isNonOperationalDay && (
+                            <Tooltip
+                                content={isExportingExcel ? 'Generating Excel report...' : 'Export breakdowns to Excel (.xlsx)'}
+                                position="bottom"
                             >
-                                {isExportingExcel ? (
-                                    <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
-                                ) : (
-                                    <FileSpreadsheet className="w-4 h-4 text-emerald-700 transition-transform duration-200 group-hover:scale-110" />
-                                )}
-                            </button>
-                        </Tooltip>
+                                <button
+                                    type="button"
+                                    onClick={handleExportExcel}
+                                    disabled={isExportingExcel}
+                                    className="w-9 h-9 rounded-xl border border-border-light bg-white hover:bg-slate-50 text-emerald-700 hover:text-emerald-800 shadow-2xs transition-all cursor-pointer active:scale-95 disabled:opacity-50 flex items-center justify-center flex-shrink-0 group"
+                                    aria-label="Export breakdowns to formatted Excel"
+                                >
+                                    {isExportingExcel ? (
+                                        <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
+                                    ) : (
+                                        <FileSpreadsheet className="w-4 h-4 text-emerald-700 transition-transform duration-200 group-hover:scale-110" />
+                                    )}
+                                </button>
+                            </Tooltip>
+                        )}
 
                         {/* Presentation Mode Button with Tooltip */}
-                        {onOpenPresentation && (
+                        {onOpenPresentation && !isNonOperationalDay && (
                             <Tooltip
                                 content="Presentation Mode (Laser & annotations)"
                                 shortcut="P"
@@ -169,19 +238,50 @@ export function MeetingDetailDocument({
                 {/* Focus Line */}
                 {meeting.focus && (
                     <div className="text-xs sm:text-sm text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
-                        <strong className="text-slate-900 font-bold">Agenda & Focus: </strong>
+                        <strong className="text-slate-900 font-bold">Agenda &amp; Focus: </strong>
                         {meeting.focus}
                     </div>
                 )}
             </header>
 
             {/* Special State Banners */}
-            {isHoliday && (
+            {dayType === DAY_TYPES.SUNDAY_HOLIDAY && (
+                <div className="p-4 sm:p-5 rounded-xl bg-rose-50/70 border border-rose-200/80 border-l-[4px] border-l-rose-500 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-xs sm:text-sm font-bold text-rose-950 flex items-center gap-1.5">
+                            <Sun className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                            <span>Sunday Holiday (Weekly Off)</span>
+                        </h4>
+                        {onOpenCalendar && (
+                            <button
+                                type="button"
+                                onClick={() => onOpenCalendar(meeting.date)}
+                                className="text-xs font-bold text-rose-900 bg-rose-100 hover:bg-rose-200 px-2.5 py-1 rounded-lg border border-rose-300 transition-colors cursor-pointer inline-flex items-center gap-1 group"
+                            >
+                                <span>View in Holiday Calendar</span>
+                                <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+                            </button>
+                        )}
+                    </div>
+                    <p className="text-xs sm:text-[13px] text-rose-900/90 leading-relaxed">
+                        Sunday weekly off. Corporate offices, central workshop maintenance, and routine site operations remained closed with no daily breakdown coordination meeting conducted.
+                    </p>
+                    {observances && observances.length > 0 && (
+                        <div className="pt-1 flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-white/80 text-rose-900 border border-rose-200">
+                                Also Observed: {observances.join(' · ')}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {dayType === DAY_TYPES.COMPANY_HOLIDAY && (
                 <div className="p-4 sm:p-5 rounded-xl bg-amber-50 border border-amber-200/80 border-l-[4px] border-l-amber-500 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                         <h4 className="text-xs sm:text-sm font-bold text-amber-950 flex items-center gap-1.5">
                             <PartyPopper className="w-4 h-4 text-amber-700 flex-shrink-0 animate-bounce-subtle" />
-                            <span>Official Company Holiday: {meeting.holidayName || 'Holiday'}</span>
+                            <span>Official Company Holiday: {holidayName || 'Holiday'}</span>
                         </h4>
                         {onOpenCalendar && (
                             <button
@@ -195,12 +295,12 @@ export function MeetingDetailDocument({
                         )}
                     </div>
                     <p className="text-xs sm:text-[13px] text-amber-900/90 leading-relaxed">
-                        Offices, central workshop maintenance, and site operations were closed in observance of {meeting.holidayName || 'the holiday'}. No daily operations breakdown or coordination meeting was conducted.
+                        Offices, central workshop maintenance, and site operations were closed in observance of {holidayName || 'the holiday'}. No daily operations breakdown or coordination meeting was conducted.
                     </p>
                 </div>
             )}
 
-            {notRecorded && (
+            {dayType === DAY_TYPES.RECORDING_UNAVAILABLE && (
                 <div className="p-4 rounded-xl bg-slate-100 border border-slate-300/80 border-l-[4px] border-l-slate-500 flex flex-col gap-1.5">
                     <h4 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
                         <WifiOff className="w-4 h-4 text-slate-600 flex-shrink-0 animate-pulse" />
@@ -212,14 +312,59 @@ export function MeetingDetailDocument({
                 </div>
             )}
 
-            {!isHoliday && !notRecorded && (!meeting.breakdowns || meeting.breakdowns.length === 0) && (
+            {dayType === DAY_TYPES.NO_MEETING_HELD && (
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 border-l-[4px] border-l-slate-400 flex flex-col gap-1.5">
                     <h4 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
-                        <Info className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                        <CalendarX className="w-4 h-4 text-slate-500 flex-shrink-0" />
                         <span>Operations Status: Office Open • No Meeting Held</span>
                     </h4>
                     <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
                         Corporate offices and site fleet operations were fully active; no daily breakdown coordination meeting was conducted on this day.
+                    </p>
+                </div>
+            )}
+
+            {dayType === DAY_TYPES.NO_MEETING_RECORDED && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 border-l-[4px] border-l-slate-400 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
+                            <CalendarMinus className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                            <span>Operations Status: No Meeting Recorded</span>
+                        </h4>
+                        {onOpenCalendar && (
+                            <button
+                                type="button"
+                                onClick={() => onOpenCalendar(meeting.date)}
+                                className="text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 transition-colors cursor-pointer inline-flex items-center gap-1 group"
+                            >
+                                <span>View in Calendar</span>
+                                <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+                            </button>
+                        )}
+                    </div>
+                    <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                        {meeting.isTodayDate
+                            ? 'No operational meeting recording or breakdown summary has been logged yet for today.'
+                            : 'No operational meeting recording or breakdown summary was logged in the archive for this date.'}
+                    </p>
+                    {observances && observances.length > 0 && (
+                        <div className="pt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
+                                Calendar Observance (Working Day): {observances.join(' · ')}
+                            </span>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {dayType === DAY_TYPES.MEETING && hasZeroBreakdowns && (
+                <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200/80 border-l-[4px] border-l-emerald-500 flex flex-col gap-1.5">
+                    <h4 className="text-xs sm:text-sm font-bold text-emerald-950 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                        <span>Zero Equipment Breakdowns Reported</span>
+                    </h4>
+                    <p className="text-xs sm:text-[13px] text-emerald-900/85 leading-relaxed">
+                        No machine breakdowns were logged during this operational review; spare parts, policy directives, and assigned action items are listed below.
                     </p>
                 </div>
             )}
@@ -237,7 +382,7 @@ export function MeetingDetailDocument({
             <ActionItemsSection actionItems={meeting.actionItems} />
 
             {/* Chronological Navigation Footer */}
-            <ChronologicalNav 
+            <ChronologicalNav
                 prevMeeting={prevMeeting}
                 nextMeeting={nextMeeting}
                 onSelectMeeting={onSelectMeeting}

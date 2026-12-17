@@ -18,6 +18,8 @@ export function MeetingList({
     isSearching = false,
     searchQuery = '',
     onClearSearch,
+    isFiltered = false,
+    onResetFilter,
     containerRef
 }) {
     if (isLoading) {
@@ -54,8 +56,10 @@ export function MeetingList({
             <div className="p-4 sm:p-6 bg-slate-50/60 rounded-2xl border border-border-light">
                 <EmptyState
                     icon={CalendarX2}
-                    title={STATE_MESSAGES.empty.meetingsTitle}
-                    description={STATE_MESSAGES.empty.meetingsDescription}
+                    title={isFiltered ? 'No Matching Days in This Filter' : STATE_MESSAGES.empty.meetingsTitle}
+                    description={isFiltered ? 'No records match the selected day category for this month.' : STATE_MESSAGES.empty.meetingsDescription}
+                    actionLabel={isFiltered && onResetFilter ? 'Show All Days' : undefined}
+                    onAction={isFiltered ? onResetFilter : undefined}
                 />
             </div>
         );

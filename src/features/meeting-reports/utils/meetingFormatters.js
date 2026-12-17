@@ -5,6 +5,7 @@
  */
 
 import { formatDateDDMMYYYY } from './meetingDateUtils.js';
+import { classifyMeetingDay, DAY_TYPES } from './meetingDayClassifier.js';
 
 /**
  * Formats a meeting data object into a clean, human-readable structured text document.
@@ -14,31 +15,59 @@ export function formatMeetingSummary(meeting) {
     if (!meeting) return '';
 
     const displayDate = formatDateDDMMYYYY(meeting.date || meeting.dateFormatted || meeting.title);
+    const classified = classifyMeetingDay(meeting);
 
     let text = `==================================================\n`;
     text += `OPERATIONAL MEETING SUMMARY\n`;
     text += `==================================================\n`;
-    text += `Date: ${displayDate}\n`;
-    text += `Focus: ${meeting.focus || 'Operational Updates'}\n\n`;
+    text += `Date: ${displayDate}${classified.weekday ? ` (${classified.weekday})` : ''}\n`;
+    text += `Focus: ${meeting.focus || classified.dayTypeLabel || 'Operational Updates'}\n\n`;
 
-    if (meeting.isHoliday) {
+    if (classified.dayType === DAY_TYPES.SUNDAY_HOLIDAY) {
         text += `--------------------------------------------------\n`;
-        text += `OFFICIAL HOLIDAY: ${(meeting.holidayName || 'COMPANY HOLIDAY').toUpperCase()}\n`;
+        text += `SUNDAY HOLIDAY (WEEKLY OFF)\n`;
         text += `--------------------------------------------------\n`;
-        text += `• Office and general fleet operations remained closed on account of ${meeting.holidayName || 'Company Holiday'}.\n`;
+        text += `• Sunday weekly off — corporate offices, central workshop, and site fleet operations remained closed.\n`;
+        text += `• No daily operations breakdown or coordination meeting was conducted.\n`;
+        if (classified.observances && classified.observances.length > 0) {
+            text += `• Calendar Observance: ${classified.observances.join(', ')}\n`;
+        }
+        text += `\n`;
+    } else if (classified.dayType === DAY_TYPES.COMPANY_HOLIDAY) {
+        text += `--------------------------------------------------\n`;
+        text += `OFFICIAL COMPANY HOLIDAY: ${(classified.holidayName || 'COMPANY HOLIDAY').toUpperCase()}\n`;
+        text += `--------------------------------------------------\n`;
+        text += `• Office and general fleet operations remained closed on account of ${classified.holidayName || 'Company Holiday'}.\n`;
+        if (classified.isSunday) {
+            text += `• Also observed as Sunday Weekly Off.\n`;
+        }
         text += `• No daily operations breakdown or coordination meeting was conducted.\n\n`;
-    } else if (meeting.notRecorded) {
+    } else if (classified.dayType === DAY_TYPES.RECORDING_UNAVAILABLE) {
         text += `--------------------------------------------------\n`;
-        text += `OPERATIONS STATUS: MEETING NOT RECORDED (INTERNET ISSUE)\n`;
+        text += `OPERATIONS STATUS: RECORDING UNAVAILABLE (INTERNET ISSUE)\n`;
         text += `--------------------------------------------------\n`;
         text += `• Daily operations review and equipment coordination meeting was conducted.\n`;
         text += `• Meeting recording and transcript are unavailable due to internet/network connectivity issues.\n\n`;
-    } else if (!meeting.breakdowns || meeting.breakdowns.length === 0) {
+    } else if (classified.dayType === DAY_TYPES.NO_MEETING_HELD) {
         text += `--------------------------------------------------\n`;
         text += `OPERATIONS STATUS: OFFICE OPEN • NO MEETING HELD\n`;
         text += `--------------------------------------------------\n`;
         text += `• Corporate offices, workshop maintenance, and site fleet operations were fully active and operational.\n`;
         text += `• No daily operations breakdown or coordination meeting was conducted on this day.\n\n`;
+    } else if (classified.dayType === DAY_TYPES.NO_MEETING_RECORDED) {
+        text += `--------------------------------------------------\n`;
+        text += `OPERATIONS STATUS: NO MEETING RECORDED\n`;
+        text += `--------------------------------------------------\n`;
+        text += `• No daily operational meeting recording or summary was logged for this date.\n`;
+        if (classified.observances && classified.observances.length > 0) {
+            text += `• Calendar Observance (Working Day): ${classified.observances.join(', ')}\n`;
+        }
+        text += `\n`;
+    } else if (classified.hasZeroBreakdowns) {
+        text += `--------------------------------------------------\n`;
+        text += `1. MACHINE BREAKDOWNS & SITE UPDATES\n`;
+        text += `--------------------------------------------------\n`;
+        text += `• Zero active equipment breakdowns reported during this operational review.\n\n`;
     }
 
     if (meeting.breakdowns && meeting.breakdowns.length > 0) {
